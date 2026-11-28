@@ -137,20 +137,46 @@ export function App() {
   const sound = useSound({
     soundEnabled: settings.soundEnabled,
     vibrationEnabled: settings.vibrationEnabled,
-    buttonSoundEnabled: settings.buttonSoundEnabled,
-    buttonVibrationEnabled: settings.buttonVibrationEnabled,
+    uiSoundEnabled: settings.uiSoundEnabled,
+    uiVibrationEnabled: settings.uiVibrationEnabled,
+    buttonSoundEnabled: settings.uiSoundEnabled,
+    buttonVibrationEnabled: settings.uiVibrationEnabled,
     volume: settings.soundVolume,
     alarmTone: settings.alarmTone,
     onToggleSound: (enabled) => updateSettings({ soundEnabled: enabled }),
     onToggleVibration: (enabled) => updateSettings({ vibrationEnabled: enabled }),
-    onToggleButtonSound: (enabled) => updateSettings({ buttonSoundEnabled: enabled }),
-    onToggleButtonVibration: (enabled) => updateSettings({ buttonVibrationEnabled: enabled }),
+    onToggleUiSound: (enabled) =>
+      updateSettings({ uiSoundEnabled: enabled, buttonSoundEnabled: enabled }),
+    onToggleUiVibration: (enabled) =>
+      updateSettings({ uiVibrationEnabled: enabled, buttonVibrationEnabled: enabled }),
+    onToggleButtonSound: (enabled) =>
+      updateSettings({ uiSoundEnabled: enabled, buttonSoundEnabled: enabled }),
+    onToggleButtonVibration: (enabled) =>
+      updateSettings({ uiVibrationEnabled: enabled, buttonVibrationEnabled: enabled }),
     onChangeAlarmTone: (tone) => updateSettings({ alarmTone: tone }),
     onSafetyAutoStop: () => {
       stopAllAlarms();
       setAlertBannerStation(null);
     },
   });
+
+  const playUiClick = useCallback(() => {
+    if (!settings.uiSoundEnabled) return;
+    sound.playUiClick();
+  }, [settings.uiSoundEnabled, sound]);
+
+  const triggerUiVibrate = useCallback(
+    (pattern: number | number[] = 35) => {
+      if (!settings.uiVibrationEnabled) return false;
+      return sound.triggerUiVibrate(pattern);
+    },
+    [settings.uiVibrationEnabled, sound],
+  );
+
+  const handleUiTap = useCallback(() => {
+    playUiClick();
+    triggerUiVibrate(35);
+  }, [playUiClick, triggerUiVibrate]);
 
   // Drive continuous Web Audio API alarm loop + mobile vibration whenever any station is ringing
   useEffect(() => {
@@ -229,7 +255,9 @@ export function App() {
       playerId: string,
       durationSeconds: number,
     ) => {
-      sound.unlockAudio();
+      if (settings.soundEnabled || settings.uiSoundEnabled) {
+        sound.unlockAudio();
+      }
       const res = startPlayerSessionOnStation(
         category,
         stationId,
@@ -237,11 +265,23 @@ export function App() {
         durationSeconds,
       );
       if (res.ok) {
-        sound.triggerAlert('start');
+        if (settings.uiSoundEnabled) {
+          sound.playTone('start');
+        }
+        if (settings.uiVibrationEnabled) {
+          triggerUiVibrate(70);
+        }
       }
       return res;
     },
-    [sound, startPlayerSessionOnStation],
+    [
+      settings.soundEnabled,
+      settings.uiSoundEnabled,
+      settings.uiVibrationEnabled,
+      sound,
+      startPlayerSessionOnStation,
+      triggerUiVibrate,
+    ],
   );
 
   const handleExportBackup = useCallback(() => {
@@ -279,10 +319,16 @@ export function App() {
   );
 
   const handleToggleTimer = (category: StationCategory, id: number, isRunning: boolean) => {
-    // Always unlock Web Audio API AudioContext on Start/Resume tap so mobile browsers never block the alarm
-    sound.unlockAudio();
+    if (settings.soundEnabled || settings.uiSoundEnabled) {
+      sound.unlockAudio();
+    }
     toggleStationTimer(category, id);
-    sound.triggerAlert(isRunning ? 'pause' : 'start');
+    if (settings.uiSoundEnabled) {
+      sound.playTone(isRunning ? 'pause' : 'start');
+    }
+    if (settings.uiVibrationEnabled) {
+      triggerUiVibrate(70);
+    }
   };
 
   const handleStopStationAlarm = (category: StationCategory, id: number) => {
@@ -301,15 +347,17 @@ export function App() {
     id: number,
     extraSeconds = 300,
   ) => {
-    sound.unlockAudio();
+    if (settings.soundEnabled || settings.uiSoundEnabled) {
+      sound.unlockAudio();
+    }
     snoozeStationAlarm(category, id, extraSeconds);
     setAlertBannerStation(null);
-    sound.triggerAlert('click');
+    handleUiTap();
   };
 
   const handleResetTimer = (category: StationCategory, id: number) => {
     resetStationTimer(category, id);
-    sound.triggerAlert('click');
+    handleUiTap();
   };
 
   const handleConfirmCheckout = (
@@ -319,7 +367,12 @@ export function App() {
   ) => {
     const entry = confirmCheckout(category, stationId, printed);
     if (entry) {
-      sound.triggerAlert('checkout');
+      if (settings.uiSoundEnabled) {
+        sound.playTone('checkout');
+      }
+      if (settings.uiVibrationEnabled) {
+        triggerUiVibrate([120, 60, 160]);
+      }
     }
     setActiveCheckoutStation(null);
   };
@@ -336,12 +389,12 @@ export function App() {
     const currentIndex = order.indexOf(settings.theme);
     const nextTheme = order[(currentIndex + 1) % order.length];
     updateSettings({ theme: nextTheme });
-    sound.triggerAlert('click');
+    handleUiTap();
   };
 
   const toggleLanguage = () => {
     updateSettings({ lang: lang === 'my' ? 'en' : 'my' });
-    sound.triggerAlert('click');
+    handleUiTap();
   };
 
   const visibleStations = useMemo(() => {
@@ -357,24 +410,24 @@ export function App() {
     onSearchChange: playersManager.setSearchQuery,
     onCreatePlayer: (input: Parameters<typeof playersManager.createPlayer>[0]) => {
       const res = playersManager.createPlayer(input);
-      if (res.ok) sound.triggerAlert('click');
+      if (res.ok) handleUiTap();
       return res;
     },
     onEditPlayer: playersManager.editPlayer,
     onDeletePlayer: playersManager.deletePlayer,
     onAddTime: (id: string, sec: number, note?: string) => {
       const res = playersManager.addPlayerTime(id, sec, note);
-      if (res.ok) sound.triggerAlert('click');
+      if (res.ok) handleUiTap();
       return res;
     },
     onDeductTime: (id: string, sec: number, note?: string) => {
       const res = playersManager.deductPlayerTime(id, sec, note);
-      if (res.ok) sound.triggerAlert('click');
+      if (res.ok) handleUiTap();
       return res;
     },
     onSetBalance: (id: string, sec: number, note?: string) => {
       const res = playersManager.setPlayerBalance(id, sec, note);
-      if (res.ok) sound.triggerAlert('click');
+      if (res.ok) handleUiTap();
       return res;
     },
     stations: allStations,
@@ -437,7 +490,7 @@ export function App() {
                 whileTap={{ scale: 0.94 }}
                 onClick={() => {
                   setIsPlayersModalOpen(true);
-                  sound.triggerAlert('click');
+                  handleUiTap();
                 }}
                 title="Players / Members Time Bank"
                 className={`h-10 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-all shadow-sm ${themePalette.accentSoftBtn}`}
@@ -572,7 +625,7 @@ export function App() {
                   whileTap={{ scale: 0.94 }}
                   onClick={() => {
                     void pwaInstall.promptInstall();
-                    sound.triggerAlert('click');
+                    handleUiTap();
                   }}
                   title="Install App"
                   className={`h-10 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-all shadow-sm ${themePalette.accentSoftBtn}`}
@@ -793,7 +846,7 @@ export function App() {
                     onTogglePoolMode={togglePoolMode}
                     onAddPoolGame={(id) => {
                       addPoolGame(id);
-                      sound.triggerAlert('click');
+                      handleUiTap();
                     }}
                     onOpenOrderModal={(category, st) =>
                       setActiveOrderStation({ category, stationId: st.id })
@@ -843,7 +896,7 @@ export function App() {
                 lang={lang}
                 onAddProduct={(name, price, cat) => {
                   addProduct(name, price, cat);
-                  sound.triggerAlert('click');
+                  handleUiTap();
                 }}
               />
 
@@ -1107,7 +1160,12 @@ export function App() {
                 whileTap={{ scale: 0.92 }}
                 onClick={() => {
                   setActiveTab(tab.id);
-                  sound.triggerAlert('click');
+                  if (settings.uiSoundEnabled) {
+                    playUiClick();
+                  }
+                  if (settings.uiVibrationEnabled) {
+                    triggerUiVibrate(35);
+                  }
                 }}
                 className={`relative min-h-[50px] rounded-2xl flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors border ${
                   isActive
@@ -1166,11 +1224,11 @@ export function App() {
         onClose={() => setActiveOrderStation(null)}
         onAddOrder={(cat, stId, prodId) => {
           orderProductToStation(cat, stId, prodId);
-          sound.triggerAlert('click');
+          handleUiTap();
         }}
         onRemoveOrder={(cat, stId, prodId) => {
           removeOrderFromStation(cat, stId, prodId);
-          sound.triggerAlert('click');
+          handleUiTap();
         }}
       />
 
@@ -1195,7 +1253,7 @@ export function App() {
         onClose={() => setIsAddStationOpen(false)}
         onAddStation={(type, name, size) => {
           addStation(type, name, size);
-          sound.triggerAlert('click');
+          handleUiTap();
         }}
       />
 

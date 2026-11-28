@@ -142,13 +142,21 @@ export function validateTimerSettings(raw: unknown): TimerSettings {
       typeof raw.vibrationEnabled === 'boolean'
         ? raw.vibrationEnabled
         : DEFAULT_TIMER_SETTINGS.vibrationEnabled,
+    uiSoundEnabled:
+      typeof raw.uiSoundEnabled === 'boolean'
+        ? raw.uiSoundEnabled
+        : DEFAULT_TIMER_SETTINGS.uiSoundEnabled,
+    uiVibrationEnabled:
+      typeof raw.uiVibrationEnabled === 'boolean'
+        ? raw.uiVibrationEnabled
+        : DEFAULT_TIMER_SETTINGS.uiVibrationEnabled,
     buttonSoundEnabled:
-      typeof raw.buttonSoundEnabled === 'boolean'
-        ? raw.buttonSoundEnabled
+      typeof raw.uiSoundEnabled === 'boolean'
+        ? raw.uiSoundEnabled
         : DEFAULT_TIMER_SETTINGS.buttonSoundEnabled,
     buttonVibrationEnabled:
-      typeof raw.buttonVibrationEnabled === 'boolean'
-        ? raw.buttonVibrationEnabled
+      typeof raw.uiVibrationEnabled === 'boolean'
+        ? raw.uiVibrationEnabled
         : DEFAULT_TIMER_SETTINGS.buttonVibrationEnabled,
     alarmTone: isAlarmTone(raw.alarmTone)
       ? raw.alarmTone

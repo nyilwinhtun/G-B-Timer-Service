@@ -1146,10 +1146,27 @@ export function useTimer(options: UseTimerOptions = {}) {
   }, []);
 
   const updateSettings = useCallback((patch: Partial<TimerSettings>) => {
-    setSettingsState((prev) => ({
-      ...prev,
-      ...patch,
-    }));
+    setSettingsState((prev) => {
+      const next: TimerSettings = {
+        ...prev,
+        ...patch,
+      };
+      if (typeof patch.uiSoundEnabled === 'boolean') {
+        next.uiSoundEnabled = patch.uiSoundEnabled;
+        next.buttonSoundEnabled = patch.uiSoundEnabled;
+      } else if (typeof patch.buttonSoundEnabled === 'boolean') {
+        next.uiSoundEnabled = patch.buttonSoundEnabled;
+        next.buttonSoundEnabled = patch.buttonSoundEnabled;
+      }
+      if (typeof patch.uiVibrationEnabled === 'boolean') {
+        next.uiVibrationEnabled = patch.uiVibrationEnabled;
+        next.buttonVibrationEnabled = patch.uiVibrationEnabled;
+      } else if (typeof patch.buttonVibrationEnabled === 'boolean') {
+        next.uiVibrationEnabled = patch.buttonVibrationEnabled;
+        next.buttonVibrationEnabled = patch.buttonVibrationEnabled;
+      }
+      return next;
+    });
   }, []);
 
   const addPreset = useCallback(

@@ -295,6 +295,8 @@ export interface TimerSettings {
   lang: Language;
   soundEnabled: boolean;
   vibrationEnabled: boolean;
+  uiSoundEnabled: boolean;
+  uiVibrationEnabled: boolean;
   buttonSoundEnabled: boolean;
   buttonVibrationEnabled: boolean;
   alarmTone: AlarmTone;
@@ -348,8 +350,10 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
   lang: 'my',
   soundEnabled: true,
   vibrationEnabled: true,
-  buttonSoundEnabled: true,
-  buttonVibrationEnabled: true,
+  uiSoundEnabled: false,
+  uiVibrationEnabled: false,
+  buttonSoundEnabled: false,
+  buttonVibrationEnabled: false,
   alarmTone: 'classic',
   soundVolume: 1.0,
   wakeLockEnabled: true,

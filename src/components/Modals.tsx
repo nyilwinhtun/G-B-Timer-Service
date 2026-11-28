@@ -792,8 +792,8 @@ export function SettingsModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lang = settings.lang;
   const themePalette = THEME_PALETTES[settings.theme] ?? THEME_PALETTES.dark;
-  const buttonSoundOn = settings.buttonSoundEnabled ?? true;
-  const buttonVibrationOn = settings.buttonVibrationEnabled ?? true;
+  const uiSoundOn = Boolean(settings.uiSoundEnabled);
+  const uiVibrationOn = Boolean(settings.uiVibrationEnabled);
   const buildStamp =
     typeof __APP_BUILD_STAMP__ !== 'undefined' ? __APP_BUILD_STAMP__ : '2026.11';
 
@@ -918,12 +918,119 @@ export function SettingsModal({
               />
             </div>
 
+            {/* Dedicated UI Button Sound & Vibration Section */}
+            <div className={`rounded-2xl p-4 border space-y-3 ${themePalette.surfaceSubtle}`}>
+              <div>
+                <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${themePalette.accentText}`}>
+                  <Volume2 className="w-3.5 h-3.5" />
+                  {lang === 'my'
+                    ? 'ခလုတ်နှိပ် အသံနှင့် တုန်ခါမှု (Button Feedback)'
+                    : 'Button Sound & Vibration (UI Feedback)'}
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {lang === 'my'
+                    ? 'အောက်ခြေ Tab များနှင့် ခလုတ်များနှိပ်သည့်အခါ အသံ/တုန်ခါမှု အဖွင့်အပိတ်'
+                    : 'Controls tap sound and haptic vibration for navigation tabs and buttons'}
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                {/* ခလုတ်နှိပ်သံ (Button Sound) */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={uiSoundOn}
+                  onClick={() =>
+                    onUpdateSettings({
+                      uiSoundEnabled: !uiSoundOn,
+                      buttonSoundEnabled: !uiSoundOn,
+                    })
+                  }
+                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-3 transition-all ${
+                    uiSoundOn
+                      ? themePalette.accentSoftActive
+                      : isLight
+                        ? 'bg-slate-100 border-slate-200 text-slate-600'
+                        : 'bg-white/5 border-white/10 text-slate-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 text-left">
+                    {uiSoundOn ? (
+                      <Volume2 className="w-4 h-4 shrink-0" />
+                    ) : (
+                      <VolumeX className="w-4 h-4 shrink-0 text-slate-400" />
+                    )}
+                    <span>ခလုတ်နှိပ်သံ (Button Sound)</span>
+                  </span>
+
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20">
+                      {uiSoundOn ? 'ON' : 'OFF'}
+                    </span>
+                    <span
+                      className={`w-10 h-5 rounded-full p-0.5 flex items-center transition-colors ${
+                        uiSoundOn
+                          ? 'bg-cyan-500 justify-end'
+                          : isLight
+                            ? 'bg-slate-300 justify-start'
+                            : 'bg-white/20 justify-start'
+                      }`}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                    </span>
+                  </span>
+                </button>
+
+                {/* ခလုတ်နှိပ်တုန်ခါမှု (Button Vibration) */}
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={uiVibrationOn}
+                  onClick={() =>
+                    onUpdateSettings({
+                      uiVibrationEnabled: !uiVibrationOn,
+                      buttonVibrationEnabled: !uiVibrationOn,
+                    })
+                  }
+                  className={`w-full min-h-[52px] px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-3 transition-all ${
+                    uiVibrationOn
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
+                      : isLight
+                        ? 'bg-slate-100 border-slate-200 text-slate-600'
+                        : 'bg-white/5 border-white/10 text-slate-300'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5 text-left">
+                    <Smartphone className="w-4 h-4 shrink-0" />
+                    <span>ခလုတ်နှိပ်တုန်ခါမှု (Button Vibration)</span>
+                  </span>
+
+                  <span className="flex items-center gap-2 shrink-0">
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20">
+                      {uiVibrationOn ? 'ON' : 'OFF'}
+                    </span>
+                    <span
+                      className={`w-10 h-5 rounded-full p-0.5 flex items-center transition-colors ${
+                        uiVibrationOn
+                          ? 'bg-emerald-500 justify-end'
+                          : isLight
+                            ? 'bg-slate-300 justify-start'
+                            : 'bg-white/20 justify-start'
+                      }`}
+                    >
+                      <span className="w-4 h-4 rounded-full bg-white shadow-sm" />
+                    </span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
             {/* Alarm & Sound Controls */}
             <div className={`rounded-2xl p-4 border space-y-3.5 ${themePalette.surfaceSubtle}`}>
               <div className="flex items-center justify-between">
                 <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${themePalette.accentText}`}>
                   <BellRing className="w-3.5 h-3.5" />
-                  {lang === 'my' ? 'အချက်ပေးသံနှင့် တုန်ခါမှု (Alarm)' : 'Alarm & Haptic Controls'}
+                  {lang === 'my' ? 'အချိန်ပြည့် အချက်ပေးသံ (Timer Alarm)' : 'Timer Alarm Controls'}
                 </h4>
                 {onTestAlarm && (
                   <motion.button
@@ -979,7 +1086,7 @@ export function SettingsModal({
                 >
                   <span className="flex items-center gap-2">
                     <Smartphone className="w-4 h-4" />
-                    <span>{lang === 'my' ? 'တုန်ခါမှု' : 'Vibration'}</span>
+                    <span>{lang === 'my' ? 'တုန်ခါမှု' : 'Alarm Vibration'}</span>
                   </span>
                   <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20">
                     {settings.vibrationEnabled ? 'ON' : 'OFF'}
@@ -1047,70 +1154,6 @@ export function SettingsModal({
                       </button>
                     );
                   })}
-                </div>
-              </div>
-
-              {/* Separate UI Touch Sound & Vibration Toggles */}
-              <div className="pt-2.5 border-t border-white/10 space-y-2">
-                <label className="text-[11px] font-semibold text-slate-400 block">
-                  {lang === 'my'
-                    ? 'ခလုတ်နှိပ် အသံနှင့် တုန်ခါမှု (Button Feedback)'
-                    : 'UI Touch Sound & Vibration'}
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={buttonSoundOn}
-                    onClick={() =>
-                      onUpdateSettings({ buttonSoundEnabled: !buttonSoundOn })
-                    }
-                    className={`min-h-[46px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
-                      buttonSoundOn
-                        ? themePalette.accentSoftActive
-                        : isLight
-                          ? 'bg-slate-100 border-slate-200 text-slate-500'
-                          : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 text-left">
-                      {buttonSoundOn ? (
-                        <Volume2 className="w-4 h-4 shrink-0" />
-                      ) : (
-                        <VolumeX className="w-4 h-4 shrink-0" />
-                      )}
-                      <span>Button Sound (ခလုတ်နှိပ်သံ)</span>
-                    </span>
-                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20 shrink-0">
-                      {buttonSoundOn ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={buttonVibrationOn}
-                    onClick={() =>
-                      onUpdateSettings({
-                        buttonVibrationEnabled: !buttonVibrationOn,
-                      })
-                    }
-                    className={`min-h-[46px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
-                      buttonVibrationOn
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
-                        : isLight
-                          ? 'bg-slate-100 border-slate-200 text-slate-500'
-                          : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2 text-left">
-                      <Smartphone className="w-4 h-4 shrink-0" />
-                      <span>Button Vibration (ခလုတ်နှိပ်တုန်ခါမှု)</span>
-                    </span>
-                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20 shrink-0">
-                      {buttonVibrationOn ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
                 </div>
               </div>
             </div>
