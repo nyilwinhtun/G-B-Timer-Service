@@ -4,11 +4,15 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   base: '/G-B-Timer-Service/',
+  define: {
+    __APP_BUILD_STAMP__: JSON.stringify(
+      new Date().toISOString().replace('T', ' ').slice(0, 16) + ' UTC',
+    ),
+  },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'auto',
       includeAssets: [
         'favicon.svg',
         'apple-touch-icon.png',

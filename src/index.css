@@ -59,19 +59,24 @@ html,
 body {
   background-color: var(--bg-main);
   color: var(--text-main);
-  overflow-x: hidden;
-  max-width: 100vw;
-  overscroll-behavior: none;
   overscroll-behavior-y: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
+#root {
+  min-height: 100vh;
+  width: 100%;
+  touch-action: pan-y;
+}
+
 .overflow-y-auto,
-.overflow-x-auto,
 .overflow-auto {
-  overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .glass-card {

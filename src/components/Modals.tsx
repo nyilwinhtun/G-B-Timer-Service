@@ -15,6 +15,7 @@ import {
   Plus,
   Printer,
   Receipt,
+  RefreshCw,
   Settings,
   ShoppingBag,
   Smartphone,
@@ -787,11 +788,35 @@ export function SettingsModal({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
+  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lang = settings.lang;
   const themePalette = THEME_PALETTES[settings.theme] ?? THEME_PALETTES.dark;
   const buttonSoundOn = settings.buttonSoundEnabled ?? true;
   const buttonVibrationOn = settings.buttonVibrationEnabled ?? true;
+  const buildStamp =
+    typeof __APP_BUILD_STAMP__ !== 'undefined' ? __APP_BUILD_STAMP__ : '2026.11';
+
+  const handleCheckForUpdate = async () => {
+    setIsCheckingUpdate(true);
+    try {
+      if ('serviceWorker' in navigator) {
+        const registrations = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(
+          registrations.map(async (registration) => {
+            await registration.update();
+            if (registration.waiting) {
+              registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+          }),
+        );
+      }
+    } catch (err) {
+      console.warn('Manual PWA update check failed:', err);
+    } finally {
+      window.location.reload();
+    }
+  };
 
   const handleAddPreset = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1318,6 +1343,42 @@ export function SettingsModal({
                 </div>
               </div>
             )}
+
+            {/* PWA Version Stamp & Manual Check for Update */}
+            <div
+              className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 ${themePalette.surfaceSubtle}`}
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-bold">
+                  {lang === 'my' ? 'App ဗားရှင်း (PWA Update)' : 'App Version & Updates'}
+                </p>
+                <p className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
+                  v2.1.0 • Build {buildStamp}
+                </p>
+              </div>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                disabled={isCheckingUpdate}
+                onClick={() => {
+                  void handleCheckForUpdate();
+                }}
+                className={`min-h-[38px] px-3.5 rounded-xl font-bold text-xs border flex items-center gap-1.5 shrink-0 ${themePalette.accentSoftBtn}`}
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isCheckingUpdate ? 'animate-spin' : ''}`}
+                />
+                <span>
+                  {isCheckingUpdate
+                    ? lang === 'my'
+                      ? 'စစ်ဆေးနေသည်...'
+                      : 'Updating...'
+                    : lang === 'my'
+                      ? 'Check for Update'
+                      : 'Check for Update'}
+                </span>
+              </motion.button>
+            </div>
           </motion.div>
         </motion.div>
       )}

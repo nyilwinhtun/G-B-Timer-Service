@@ -385,7 +385,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden pb-28">
+    <div className="min-h-screen w-full max-w-full pb-28 touch-pan-y">
       {/* Subtle Ambient OLED Background Glows */}
       {!isLight && (
         <div className="fixed inset-0 pointer-events-none overflow-hidden -z-10">
@@ -394,7 +394,7 @@ export function App() {
         </div>
       )}
 
-      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3.5 space-y-4">
+      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3.5 pb-24 space-y-4">
         {/* Top Glassmorphism Header */}
         <header
           className={`rounded-2xl backdrop-blur-md border p-3.5 sm:p-4 transition-colors ${themePalette.surfaceCard}`}
