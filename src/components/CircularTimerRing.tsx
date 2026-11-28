@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, BellRing, Clock, Flame, Trophy } from 'lucide-react';
-import { PoolMode, StationStatus } from '../types/timer';
+import { PoolMode, StationStatus, THEME_PALETTES, ThemeMode } from '../types/timer';
 import { formatDurationHMS } from '../utils/storage';
 
 export type RingAccentState = 'idle' | 'active' | 'warning' | 'danger';
@@ -15,12 +15,13 @@ export interface CircularTimerRingProps {
   gamesPlayed?: number;
   poolGameRate?: number;
   isLight: boolean;
+  theme?: ThemeMode;
   lang: 'my' | 'en';
   onAddGame?: () => void;
 }
 
-const ACCENT_CONFIG: Record<
-  RingAccentState,
+const STATIC_ACCENT_CONFIG: Record<
+  Exclude<RingAccentState, 'active'>,
   {
     stroke: string;
     glowColor: string;
@@ -35,13 +36,6 @@ const ACCENT_CONFIG: Record<
     textClass: 'text-slate-400',
     badgeBg: 'bg-slate-500/10 border-slate-500/20',
     badgeText: 'text-slate-400',
-  },
-  active: {
-    stroke: '#06b6d4', // Cyan-500
-    glowColor: 'rgba(6, 182, 212, 0.45)',
-    textClass: 'text-cyan-400',
-    badgeBg: 'bg-cyan-500/15 border-cyan-400/30',
-    badgeText: 'text-cyan-300',
   },
   warning: {
     stroke: '#f59e0b', // Amber-500
@@ -69,12 +63,14 @@ export function CircularTimerRing({
   gamesPlayed = 0,
   poolGameRate = 1500,
   isLight,
+  theme = 'dark',
   lang,
   onAddGame,
 }: CircularTimerRingProps) {
   const isRunning = status === 'RUNNING';
   const isPaused = status === 'PAUSED';
   const hasTarget = targetDurationSeconds !== null && targetDurationSeconds > 0;
+  const themePalette = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
 
   // Determine warning threshold: remaining <= 20% of target OR <= 5 minutes (300s)
   const isLowTime =
@@ -92,7 +88,16 @@ export function CircularTimerRing({
     accentState = 'active';
   }
 
-  const palette = ACCENT_CONFIG[accentState];
+  const palette =
+    accentState === 'active'
+      ? {
+          stroke: themePalette.ringStroke,
+          glowColor: themePalette.ringGlow,
+          textClass: themePalette.accentText,
+          badgeBg: themePalette.accentSoftBtn,
+          badgeText: themePalette.accentTextStrong,
+        }
+      : STATIC_ACCENT_CONFIG[accentState];
 
   // Progress calculation:
   // - If target preset is active: fills from 0 -> 100% as elapsed approaches target (or drains if preferred, filling up to 100% clearly shows completion)
@@ -251,7 +256,7 @@ export function CircularTimerRing({
                 transition={{ duration: 0.2 }}
                 className="flex flex-col items-center"
               >
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-400 flex items-center gap-1">
+                <span className={`text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1 ${themePalette.accentText}`}>
                   <Trophy className="w-3.5 h-3.5" />
                   {lang === 'my' ? 'ပွဲရေ' : 'Games'}
                 </span>
@@ -270,7 +275,7 @@ export function CircularTimerRing({
                     type="button"
                     whileTap={{ scale: 0.94 }}
                     onClick={onAddGame}
-                    className="mt-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-400/30 transition-colors"
+                    className={`mt-2 px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors ${themePalette.accentSoftBtn}`}
                   >
                     +1 {lang === 'my' ? 'ပွဲတိုးမည်' : 'Add Game'}
                   </motion.button>
@@ -298,7 +303,7 @@ export function CircularTimerRing({
                       {lang === 'my' ? 'အချိန်နီးပြီ' : 'LOW TIME'}
                     </span>
                   ) : hasTarget ? (
-                    <span className="flex items-center gap-1 text-cyan-400">
+                    <span className={`flex items-center gap-1 ${themePalette.accentText}`}>
                       <Flame className="w-3 h-3" />
                       {lang === 'my' ? 'လက်ကျန်ချိန်' : 'REMAINING'}
                     </span>
@@ -318,9 +323,7 @@ export function CircularTimerRing({
                       : isLowTime || isPaused
                         ? 'text-amber-400'
                         : isRunning
-                          ? isLight
-                            ? 'text-cyan-700'
-                            : 'text-white'
+                          ? themePalette.ringRunningText
                           : isLight
                             ? 'text-slate-700'
                             : 'text-slate-300'

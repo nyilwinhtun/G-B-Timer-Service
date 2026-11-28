@@ -3,6 +3,7 @@ import {
   AnyStation,
   GameStation,
   GameStationType,
+  PersistedTimerStore,
   PoolTable,
   PoolTableSize,
   ProductCategory,
@@ -35,16 +36,36 @@ export interface StationCostBreakdown {
   orderCost: number;
   grandTotal: number;
   ordersCount: number;
+  isPrepaidPlayer: boolean;
+}
+
+export interface PlayerSessionStartCallbackResult {
+  ok: boolean;
+  error?: string;
 }
 
 export interface UseTimerOptions {
   onTargetReached?: (station: AnyStation) => void;
+  onPlayerSessionStart?: (
+    playerId: string,
+    allocatedSeconds: number,
+    stationName: string,
+  ) => PlayerSessionStartCallbackResult;
+  onPlayerSessionRefund?: (
+    playerId: string,
+    refundSeconds: number,
+    stationName: string,
+  ) => void;
 }
 
 export function useTimer(options: UseTimerOptions = {}) {
-  const { onTargetReached } = options;
+  const { onTargetReached, onPlayerSessionStart, onPlayerSessionRefund } = options;
   const onTargetReachedRef = useRef(onTargetReached);
   onTargetReachedRef.current = onTargetReached;
+  const onPlayerSessionStartRef = useRef(onPlayerSessionStart);
+  onPlayerSessionStartRef.current = onPlayerSessionStart;
+  const onPlayerSessionRefundRef = useRef(onPlayerSessionRefund);
+  onPlayerSessionRefundRef.current = onPlayerSessionRefund;
 
   const initialStore = useMemo(() => loadPersistedTimerStore(), []);
 
@@ -99,6 +120,15 @@ export function useTimer(options: UseTimerOptions = {}) {
     [ps4Stations, poolTables],
   );
 
+  // Stations whose Time's Up alarm is actively ringing and unacknowledged
+  const ringingStations = useMemo<AnyStation[]>(
+    () => [
+      ...ps4Stations.filter((s) => Boolean(s.alarmRinging)),
+      ...poolTables.filter((t) => Boolean(t.alarmRinging)),
+    ],
+    [ps4Stations, poolTables],
+  );
+
   // Pure Date.now() timestamp synchronization so background tabs / locked screens never drift
   const syncWithNow = useCallback((now: number = Date.now()) => {
     const newlyCompleted: AnyStation[] = [];
@@ -127,6 +157,7 @@ export function useTimer(options: UseTimerOptions = {}) {
           ...station,
           elapsedSeconds,
           alertFired: station.alertFired || shouldFireAlert,
+          alarmRinging: station.alarmRinging || shouldFireAlert,
         };
         if (shouldFireAlert) {
           newlyCompleted.push(updated);
@@ -160,6 +191,7 @@ export function useTimer(options: UseTimerOptions = {}) {
           ...table,
           elapsedSeconds,
           alertFired: table.alertFired || shouldFireAlert,
+          alarmRinging: table.alarmRinging || shouldFireAlert,
         };
         if (shouldFireAlert) {
           newlyCompleted.push(updated);
@@ -207,6 +239,12 @@ export function useTimer(options: UseTimerOptions = {}) {
       let hourlyRate = settings.ps4Rate;
       let timeCost = 0;
 
+      const isPrepaidPlayer = Boolean(
+        station.assignedPlayerId &&
+          station.sessionAllocatedSeconds &&
+          station.sessionAllocatedSeconds > 0,
+      );
+
       if (station.kind === 'game') {
         hourlyRate =
           station.stationType === 'computer'
@@ -214,13 +252,19 @@ export function useTimer(options: UseTimerOptions = {}) {
             : station.stationType === 'ps5'
               ? settings.ps5Rate
               : settings.ps4Rate;
-        timeCost = Math.ceil((station.elapsedSeconds / 3600) * hourlyRate);
+        const billableSeconds = isPrepaidPlayer
+          ? Math.max(0, station.elapsedSeconds - (station.sessionAllocatedSeconds ?? 0))
+          : station.elapsedSeconds;
+        timeCost = Math.ceil((billableSeconds / 3600) * hourlyRate);
       } else {
         hourlyRate =
           station.tableSize === 'large' ? settings.poolLargeRate : settings.poolSmallRate;
+        const billableSeconds = isPrepaidPlayer
+          ? Math.max(0, station.elapsedSeconds - (station.sessionAllocatedSeconds ?? 0))
+          : station.elapsedSeconds;
         timeCost =
           station.mode === 'TIMER'
-            ? Math.ceil((station.elapsedSeconds / 3600) * hourlyRate)
+            ? Math.ceil((billableSeconds / 3600) * hourlyRate)
             : station.gamesPlayed * settings.poolGameRate;
       }
 
@@ -242,6 +286,7 @@ export function useTimer(options: UseTimerOptions = {}) {
         orderCost,
         grandTotal: timeCost + orderCost,
         ordersCount,
+        isPrepaidPlayer,
       };
     },
     [settings],
@@ -267,6 +312,7 @@ export function useTimer(options: UseTimerOptions = {}) {
               accumulatedMs,
               lastStartedAt: null,
               elapsedSeconds: Math.floor(accumulatedMs / 1000),
+              alarmRinging: false,
             };
           }
           return {
@@ -275,6 +321,7 @@ export function useTimer(options: UseTimerOptions = {}) {
             lastStartedAt: now,
             startTime: item.startTime ?? formattedStart,
             sessionStartedAt: item.sessionStartedAt ?? now,
+            alarmRinging: false,
           };
         }),
       );
@@ -291,6 +338,7 @@ export function useTimer(options: UseTimerOptions = {}) {
               accumulatedMs,
               lastStartedAt: null,
               elapsedSeconds: Math.floor(accumulatedMs / 1000),
+              alarmRinging: false,
             };
           }
           return {
@@ -299,50 +347,242 @@ export function useTimer(options: UseTimerOptions = {}) {
             lastStartedAt: now,
             startTime: item.startTime ?? formattedStart,
             sessionStartedAt: item.sessionStartedAt ?? now,
+            alarmRinging: false,
           };
         }),
       );
     }
   }, []);
 
-  const resetStationTimer = useCallback((category: StationCategory, id: number) => {
+  const stopStationAlarm = useCallback((category: StationCategory, id: number) => {
     if (category === 'ps4') {
       setPs4Stations((prev) =>
-        prev.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                status: 'IDLE',
-                accumulatedMs: 0,
-                lastStartedAt: null,
-                elapsedSeconds: 0,
-                startTime: null,
-                sessionStartedAt: null,
-                alertFired: false,
-              }
-            : item,
-        ),
+        prev.map((item) => (item.id === id ? { ...item, alarmRinging: false } : item)),
       );
     } else {
       setPoolTables((prev) =>
-        prev.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                status: 'IDLE',
-                accumulatedMs: 0,
-                lastStartedAt: null,
-                elapsedSeconds: 0,
-                gamesPlayed: 0,
-                startTime: null,
-                sessionStartedAt: null,
-                alertFired: false,
-              }
-            : item,
-        ),
+        prev.map((item) => (item.id === id ? { ...item, alarmRinging: false } : item)),
       );
     }
   }, []);
+
+  const stopAllAlarms = useCallback(() => {
+    setPs4Stations((prev) =>
+      prev.some((s) => s.alarmRinging)
+        ? prev.map((s) => (s.alarmRinging ? { ...s, alarmRinging: false } : s))
+        : prev,
+    );
+    setPoolTables((prev) =>
+      prev.some((t) => t.alarmRinging)
+        ? prev.map((t) => (t.alarmRinging ? { ...t, alarmRinging: false } : t))
+        : prev,
+    );
+  }, []);
+
+  const snoozeStationAlarm = useCallback(
+    (category: StationCategory, id: number, extraSeconds = 300) => {
+      const addSec = Math.max(60, Math.floor(extraSeconds));
+      if (category === 'ps4') {
+        setPs4Stations((prev) =>
+          prev.map((item) => {
+            if (item.id !== id) return item;
+            const baseSeconds = Math.max(item.targetDurationSeconds ?? 0, item.elapsedSeconds);
+            return {
+              ...item,
+              targetDurationSeconds: baseSeconds + addSec,
+              alertFired: false,
+              alarmRinging: false,
+            };
+          }),
+        );
+      } else {
+        setPoolTables((prev) =>
+          prev.map((item) => {
+            if (item.id !== id) return item;
+            const baseSeconds = Math.max(item.targetDurationSeconds ?? 0, item.elapsedSeconds);
+            return {
+              ...item,
+              targetDurationSeconds: baseSeconds + addSec,
+              alertFired: false,
+              alarmRinging: false,
+            };
+          }),
+        );
+      }
+    },
+    [],
+  );
+
+  const startPlayerSessionOnStation = useCallback(
+    (
+      category: StationCategory,
+      stationId: number,
+      playerId: string,
+      sessionDurationSeconds: number,
+    ): { ok: boolean; error?: string; refundSeconds?: number } => {
+      const list: AnyStation[] = category === 'ps4' ? ps4Stations : poolTables;
+      const target = list.find((s) => s.id === stationId);
+      if (!target) {
+        return { ok: false, error: 'Station not found.' };
+      }
+
+      const durationSec = Math.floor(sessionDurationSeconds);
+      if (!Number.isFinite(durationSec) || durationSec <= 0) {
+        return { ok: false, error: 'Please select a valid session duration greater than 0.' };
+      }
+
+      if (onPlayerSessionStartRef.current) {
+        const res = onPlayerSessionStartRef.current(playerId, durationSec, target.name);
+        if (!res.ok) {
+          return { ok: false, error: res.error ?? 'Could not deduct player time balance.' };
+        }
+      }
+
+      const now = Date.now();
+      const formattedStart = new Date(now).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+
+      if (category === 'ps4') {
+        setPs4Stations((prev) =>
+          prev.map((item) =>
+            item.id === stationId
+              ? {
+                  ...item,
+                  status: 'RUNNING',
+                  accumulatedMs: 0,
+                  lastStartedAt: now,
+                  elapsedSeconds: 0,
+                  targetDurationSeconds: durationSec,
+                  startTime: formattedStart,
+                  sessionStartedAt: now,
+                  alertFired: false,
+                  alarmRinging: false,
+                  assignedPlayerId: playerId,
+                  sessionAllocatedSeconds: durationSec,
+                }
+              : item,
+          ),
+        );
+      } else {
+        setPoolTables((prev) =>
+          prev.map((item) =>
+            item.id === stationId
+              ? {
+                  ...item,
+                  mode: 'TIMER',
+                  status: 'RUNNING',
+                  accumulatedMs: 0,
+                  lastStartedAt: now,
+                  elapsedSeconds: 0,
+                  targetDurationSeconds: durationSec,
+                  gamesPlayed: 0,
+                  startTime: formattedStart,
+                  sessionStartedAt: now,
+                  alertFired: false,
+                  alarmRinging: false,
+                  assignedPlayerId: playerId,
+                  sessionAllocatedSeconds: durationSec,
+                }
+              : item,
+          ),
+        );
+      }
+
+      return { ok: true };
+    },
+    [ps4Stations, poolTables],
+  );
+
+  const refundUnusedPlayerTimeForStation = useCallback(
+    (target: AnyStation, now: number): number => {
+      if (
+        !target.assignedPlayerId ||
+        !target.sessionAllocatedSeconds ||
+        target.sessionAllocatedSeconds <= 0
+      ) {
+        return 0;
+      }
+      const finalElapsedSeconds =
+        target.kind === 'pool' && target.mode === 'GAME'
+          ? target.elapsedSeconds
+          : computeElapsedFromTimestamps(
+              target.accumulatedMs,
+              target.lastStartedAt,
+              target.status,
+              now,
+            );
+      const allocated = target.sessionAllocatedSeconds;
+      const unusedRemaining = Math.max(0, allocated - finalElapsedSeconds);
+      if (unusedRemaining > 0 && onPlayerSessionRefundRef.current) {
+        onPlayerSessionRefundRef.current(
+          target.assignedPlayerId,
+          unusedRemaining,
+          target.name,
+        );
+      }
+      return unusedRemaining;
+    },
+    [],
+  );
+
+  const resetStationTimer = useCallback(
+    (category: StationCategory, id: number): { refundSeconds: number } => {
+      const now = Date.now();
+      const target: AnyStation | undefined =
+        category === 'ps4'
+          ? ps4Stations.find((s) => s.id === id)
+          : poolTables.find((t) => t.id === id);
+
+      const refundSeconds = target ? refundUnusedPlayerTimeForStation(target, now) : 0;
+
+      if (category === 'ps4') {
+        setPs4Stations((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'IDLE',
+                  accumulatedMs: 0,
+                  lastStartedAt: null,
+                  elapsedSeconds: 0,
+                  startTime: null,
+                  sessionStartedAt: null,
+                  alertFired: false,
+                  alarmRinging: false,
+                  assignedPlayerId: undefined,
+                  sessionAllocatedSeconds: undefined,
+                }
+              : item,
+          ),
+        );
+      } else {
+        setPoolTables((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'IDLE',
+                  accumulatedMs: 0,
+                  lastStartedAt: null,
+                  elapsedSeconds: 0,
+                  gamesPlayed: 0,
+                  startTime: null,
+                  sessionStartedAt: null,
+                  alertFired: false,
+                  alarmRinging: false,
+                  assignedPlayerId: undefined,
+                  sessionAllocatedSeconds: undefined,
+                }
+              : item,
+          ),
+        );
+      }
+      return { refundSeconds };
+    },
+    [ps4Stations, poolTables, refundUnusedPlayerTimeForStation],
+  );
 
   const removeOrderFromStation = useCallback(
     (category: StationCategory, stationId: number, productId: number) => {
@@ -376,6 +616,7 @@ export function useTimer(options: UseTimerOptions = {}) {
                   targetDurationSeconds: normalized,
                   alertFired:
                     normalized !== null ? s.elapsedSeconds >= normalized : false,
+                  alarmRinging: false,
                 }
               : s,
           ),
@@ -389,6 +630,7 @@ export function useTimer(options: UseTimerOptions = {}) {
                   targetDurationSeconds: normalized,
                   alertFired:
                     normalized !== null ? t.elapsedSeconds >= normalized : false,
+                  alarmRinging: false,
                 }
               : t,
           ),
@@ -413,6 +655,7 @@ export function useTimer(options: UseTimerOptions = {}) {
               startTime: null,
               sessionStartedAt: null,
               alertFired: false,
+              alarmRinging: false,
             }
           : item,
       ),
@@ -483,6 +726,9 @@ export function useTimer(options: UseTimerOptions = {}) {
               now,
             );
 
+      // If assigned to a regular player and stopped/finished early, auto-refund unused remaining seconds
+      refundUnusedPlayerTimeForStation(target, now);
+
       const syncedTarget: AnyStation = {
         ...target,
         elapsedSeconds: finalElapsedSeconds,
@@ -544,6 +790,9 @@ export function useTimer(options: UseTimerOptions = {}) {
                   startTime: null,
                   sessionStartedAt: null,
                   alertFired: false,
+                  alarmRinging: false,
+                  assignedPlayerId: undefined,
+                  sessionAllocatedSeconds: undefined,
                   orders: [],
                 }
               : s,
@@ -563,6 +812,9 @@ export function useTimer(options: UseTimerOptions = {}) {
                   startTime: null,
                   sessionStartedAt: null,
                   alertFired: false,
+                  alarmRinging: false,
+                  assignedPlayerId: undefined,
+                  sessionAllocatedSeconds: undefined,
                   orders: [],
                 }
               : t,
@@ -572,7 +824,7 @@ export function useTimer(options: UseTimerOptions = {}) {
 
       return historyEntry;
     },
-    [ps4Stations, poolTables, calculateStationCosts],
+    [ps4Stations, poolTables, calculateStationCosts, refundUnusedPlayerTimeForStation],
   );
 
   const addStation = useCallback(
@@ -597,6 +849,7 @@ export function useTimer(options: UseTimerOptions = {}) {
           startTime: null,
           sessionStartedAt: null,
           alertFired: false,
+          alarmRinging: false,
           orders: [],
         };
         setPoolTables((prev) => [...prev, newTable]);
@@ -620,6 +873,7 @@ export function useTimer(options: UseTimerOptions = {}) {
           startTime: null,
           sessionStartedAt: null,
           alertFired: false,
+          alarmRinging: false,
           orders: [],
         };
         setPs4Stations((prev) => [...prev, newStation]);
@@ -704,6 +958,16 @@ export function useTimer(options: UseTimerOptions = {}) {
     setHistoryState([]);
   }, []);
 
+  const applyRestoredStore = useCallback((restored: PersistedTimerStore) => {
+    setSettingsState(restored.settings);
+    setPresetsState(restored.presets);
+    setHistoryState(restored.history);
+    setPs4Stations(restored.ps4Stations);
+    setPoolTables(restored.poolTables);
+    setProducts(restored.products);
+    setRevenue(restored.revenue);
+  }, []);
+
   return {
     settings,
     presets,
@@ -713,8 +977,13 @@ export function useTimer(options: UseTimerOptions = {}) {
     products,
     revenue,
     hasRunningTimers,
+    ringingStations,
     calculateStationCosts,
     toggleStationTimer,
+    startPlayerSessionOnStation,
+    stopStationAlarm,
+    stopAllAlarms,
+    snoozeStationAlarm,
     resetStationTimer,
     setStationPreset,
     togglePoolMode,
@@ -730,6 +999,7 @@ export function useTimer(options: UseTimerOptions = {}) {
     addPreset,
     removePreset,
     clearHistory,
+    applyRestoredStore,
     syncWithNow,
   };
 }

@@ -1,4 +1,6 @@
 import {
+  AlarmTone,
+  BackupDataPayload,
   DEFAULT_POOL_TABLES,
   DEFAULT_PRODUCTS,
   DEFAULT_PS4_STATIONS,
@@ -10,6 +12,9 @@ import {
   Language,
   OrderItem,
   PersistedTimerStore,
+  Player,
+  PlayerHistoryEntry,
+  PlayerHistoryType,
   PoolMode,
   PoolTable,
   PoolTableSize,
@@ -32,6 +37,7 @@ export const STORAGE_KEYS = {
   POOL_TABLES: 'gbt_pool_tables_v2',
   PRODUCTS: 'gbt_products_v2',
   REVENUE: 'gbt_revenue_v2',
+  PLAYERS: 'gbt_players_v2',
   LEGACY_STATE: 'gbt_test_state_v1',
 } as const;
 
@@ -58,6 +64,10 @@ export function isThemeMode(val: unknown): val is ThemeMode {
 
 export function isLanguage(val: unknown): val is Language {
   return val === 'my' || val === 'en';
+}
+
+export function isAlarmTone(val: unknown): val is AlarmTone {
+  return val === 'classic' || val === 'digital' || val === 'chime';
 }
 
 export function isStationStatus(val: unknown): val is StationStatus {
@@ -132,6 +142,9 @@ export function validateTimerSettings(raw: unknown): TimerSettings {
       typeof raw.vibrationEnabled === 'boolean'
         ? raw.vibrationEnabled
         : DEFAULT_TIMER_SETTINGS.vibrationEnabled,
+    alarmTone: isAlarmTone(raw.alarmTone)
+      ? raw.alarmTone
+      : DEFAULT_TIMER_SETTINGS.alarmTone,
     soundVolume: toFiniteNumber(raw.soundVolume, DEFAULT_TIMER_SETTINGS.soundVolume, 0, 1),
     wakeLockEnabled:
       typeof raw.wakeLockEnabled === 'boolean'
@@ -266,6 +279,17 @@ export function validateGameStation(raw: unknown): GameStation | null {
         ? raw.sessionStartedAt
         : lastStartedAt,
     alertFired: Boolean(raw.alertFired),
+    alarmRinging: Boolean(raw.alarmRinging),
+    assignedPlayerId:
+      typeof raw.assignedPlayerId === 'string' && raw.assignedPlayerId.trim().length > 0
+        ? raw.assignedPlayerId.trim()
+        : undefined,
+    sessionAllocatedSeconds:
+      typeof raw.sessionAllocatedSeconds === 'number' &&
+      Number.isFinite(raw.sessionAllocatedSeconds) &&
+      raw.sessionAllocatedSeconds > 0
+        ? Math.floor(raw.sessionAllocatedSeconds)
+        : undefined,
     orders: validateOrderList(raw.orders),
   };
 }
@@ -317,6 +341,17 @@ export function validatePoolTable(raw: unknown): PoolTable | null {
         ? raw.sessionStartedAt
         : lastStartedAt,
     alertFired: Boolean(raw.alertFired),
+    alarmRinging: Boolean(raw.alarmRinging),
+    assignedPlayerId:
+      typeof raw.assignedPlayerId === 'string' && raw.assignedPlayerId.trim().length > 0
+        ? raw.assignedPlayerId.trim()
+        : undefined,
+    sessionAllocatedSeconds:
+      typeof raw.sessionAllocatedSeconds === 'number' &&
+      Number.isFinite(raw.sessionAllocatedSeconds) &&
+      raw.sessionAllocatedSeconds > 0
+        ? Math.floor(raw.sessionAllocatedSeconds)
+        : undefined,
     orders: validateOrderList(raw.orders),
   };
 }
@@ -395,6 +430,85 @@ function safeWriteJson(key: string, value: unknown): void {
   }
 }
 
+export function isPlayerHistoryType(val: unknown): val is PlayerHistoryType {
+  return (
+    val === 'add' ||
+    val === 'deduct' ||
+    val === 'set' ||
+    val === 'session_start' ||
+    val === 'session_refund'
+  );
+}
+
+export function validatePlayerHistoryEntry(raw: unknown): PlayerHistoryEntry | null {
+  if (!isRecord(raw)) return null;
+  const id = toNonEmptyString(raw.id, '');
+  if (!id || !isPlayerHistoryType(raw.type)) return null;
+  const timestamp = toFiniteNumber(raw.timestamp, Date.now());
+  const deltaSeconds = Math.floor(toFiniteNumber(raw.deltaSeconds, 0));
+  const balanceAfterSeconds = Math.max(0, Math.floor(toFiniteNumber(raw.balanceAfterSeconds, 0, 0)));
+  const stationName =
+    typeof raw.stationName === 'string' && raw.stationName.trim().length > 0
+      ? raw.stationName.trim()
+      : undefined;
+  const note =
+    typeof raw.note === 'string' && raw.note.trim().length > 0 ? raw.note.trim() : undefined;
+
+  return {
+    id,
+    timestamp,
+    type: raw.type,
+    deltaSeconds,
+    balanceAfterSeconds,
+    stationName,
+    note,
+  };
+}
+
+export function validatePlayer(raw: unknown): Player | null {
+  if (!isRecord(raw)) return null;
+  const id = toNonEmptyString(raw.id, '');
+  const name = toNonEmptyString(raw.name, '');
+  if (!id || !name) return null;
+  const phone =
+    typeof raw.phone === 'string' && raw.phone.trim().length > 0 ? raw.phone.trim() : undefined;
+  const note =
+    typeof raw.note === 'string' && raw.note.trim().length > 0 ? raw.note.trim() : undefined;
+  const balanceSeconds = Math.max(0, Math.floor(toFiniteNumber(raw.balanceSeconds, 0, 0)));
+  const createdAt = toFiniteNumber(raw.createdAt, Date.now());
+  const updatedAt = toFiniteNumber(raw.updatedAt, createdAt);
+  const history = Array.isArray(raw.history)
+    ? raw.history
+        .map(validatePlayerHistoryEntry)
+        .filter((entry): entry is PlayerHistoryEntry => entry !== null)
+    : [];
+
+  return {
+    id,
+    name,
+    phone,
+    note,
+    balanceSeconds,
+    createdAt,
+    updatedAt,
+    history,
+  };
+}
+
+export function validatePlayers(raw: unknown): Player[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(validatePlayer).filter((p): p is Player => p !== null);
+}
+
+export function loadPlayersFromStorage(): Player[] {
+  const raw = safeParseJson(STORAGE_KEYS.PLAYERS);
+  return validatePlayers(raw);
+}
+
+export function savePlayersToStorage(players: Player[]): void {
+  safeWriteJson(STORAGE_KEYS.PLAYERS, validatePlayers(players));
+}
+
 export function loadPersistedTimerStore(): PersistedTimerStore {
   const legacyRaw = safeParseJson(STORAGE_KEYS.LEGACY_STATE);
   const legacyObj = isRecord(legacyRaw) ? legacyRaw : null;
@@ -434,6 +548,8 @@ export function loadPersistedTimerStore(): PersistedTimerStore {
   const rawRevenue = safeParseJson(STORAGE_KEYS.REVENUE) ?? legacyObj;
   const revenue = validateRevenueStats(rawRevenue);
 
+  const players = loadPlayersFromStorage();
+
   return {
     version: 2,
     settings,
@@ -443,6 +559,7 @@ export function loadPersistedTimerStore(): PersistedTimerStore {
     poolTables,
     products,
     revenue,
+    players,
   };
 }
 
@@ -472,6 +589,198 @@ export function saveProductsToStorage(products: ProductItem[]): void {
 
 export function saveRevenueToStorage(revenue: RevenueStats): void {
   safeWriteJson(STORAGE_KEYS.REVENUE, validateRevenueStats(revenue));
+}
+
+export function exportBackupData(overrides?: Partial<PersistedTimerStore>): BackupDataPayload {
+  const store = loadPersistedTimerStore();
+  const payload: BackupDataPayload = {
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    settings: overrides?.settings ?? store.settings,
+    presets: overrides?.presets ?? store.presets,
+    history: overrides?.history ?? store.history,
+    ps4Stations: overrides?.ps4Stations ?? store.ps4Stations,
+    poolTables: overrides?.poolTables ?? store.poolTables,
+    products: overrides?.products ?? store.products,
+    revenue: overrides?.revenue ?? store.revenue,
+    players: overrides?.players ?? store.players,
+  };
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const fileName = `gb-timer-backup-${dateStr}.json`;
+    const jsonString = JSON.stringify(payload, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = fileName;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  return payload;
+}
+
+export interface ImportBackupOptions {
+  mode?: 'replace' | 'merge';
+  skipConfirm?: boolean;
+  confirmMessage?: string;
+}
+
+export interface ImportBackupResult {
+  ok: boolean;
+  cancelled?: boolean;
+  error?: string;
+  data?: PersistedTimerStore;
+}
+
+export async function importBackupData(
+  file: File,
+  options: ImportBackupOptions = {},
+): Promise<ImportBackupResult> {
+  if (!file) {
+    return { ok: false, error: 'No backup file selected.' };
+  }
+
+  let text = '';
+  try {
+    text = await file.text();
+  } catch {
+    return { ok: false, error: 'Failed to read the selected file.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'Invalid JSON file format.' };
+  }
+
+  if (!isRecord(parsed)) {
+    return { ok: false, error: 'Invalid backup structure: root must be a JSON object.' };
+  }
+
+  const hasValidSection =
+    'players' in parsed ||
+    'history' in parsed ||
+    'settings' in parsed ||
+    'presets' in parsed ||
+    'ps4Stations' in parsed ||
+    'poolTables' in parsed ||
+    'products' in parsed;
+
+  if (!hasValidSection) {
+    return {
+      ok: false,
+      error: 'Unrecognized backup file: missing players, history, settings, or presets data.',
+    };
+  }
+
+  if ('players' in parsed && parsed.players !== undefined && !Array.isArray(parsed.players)) {
+    return { ok: false, error: 'Invalid backup structure: "players" must be an array.' };
+  }
+  if ('history' in parsed && parsed.history !== undefined && !Array.isArray(parsed.history)) {
+    return { ok: false, error: 'Invalid backup structure: "history" must be an array.' };
+  }
+  if ('presets' in parsed && parsed.presets !== undefined && !Array.isArray(parsed.presets)) {
+    return { ok: false, error: 'Invalid backup structure: "presets" must be an array.' };
+  }
+  if ('settings' in parsed && parsed.settings !== undefined && !isRecord(parsed.settings)) {
+    return { ok: false, error: 'Invalid backup structure: "settings" must be an object.' };
+  }
+
+  const currentStore = loadPersistedTimerStore();
+  const mode = options.mode ?? 'replace';
+
+  const importedPlayers = 'players' in parsed ? validatePlayers(parsed.players) : currentStore.players;
+  const importedHistory = 'history' in parsed ? validateHistoryLogs(parsed.history) : currentStore.history;
+  const importedSettings =
+    'settings' in parsed ? validateTimerSettings(parsed.settings) : currentStore.settings;
+  const importedPresets =
+    'presets' in parsed ? validateTimerPresets(parsed.presets) : currentStore.presets;
+
+  const importedPs4 =
+    'ps4Stations' in parsed && Array.isArray(parsed.ps4Stations)
+      ? parsed.ps4Stations.map(validateGameStation).filter((s): s is GameStation => s !== null)
+      : currentStore.ps4Stations;
+
+  const importedPool =
+    'poolTables' in parsed && Array.isArray(parsed.poolTables)
+      ? parsed.poolTables.map(validatePoolTable).filter((t): t is PoolTable => t !== null)
+      : currentStore.poolTables;
+
+  const importedProducts =
+    'products' in parsed && Array.isArray(parsed.products)
+      ? parsed.products.map(validateProductItem).filter((p): p is ProductItem => p !== null)
+      : currentStore.products;
+
+  const importedRevenue =
+    'revenue' in parsed ? validateRevenueStats(parsed.revenue) : currentStore.revenue;
+
+  if (!options.skipConfirm && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+    const promptMsg =
+      options.confirmMessage ??
+      `Restore backup from "${file.name}"?\n\n• Players: ${importedPlayers.length}\n• History Logs: ${importedHistory.length}\n• Presets: ${importedPresets.length}\n\nThis will ${
+        mode === 'merge' ? 'merge with' : 'replace'
+      } your current data.`;
+    const confirmed = window.confirm(promptMsg);
+    if (!confirmed) {
+      return { ok: false, cancelled: true };
+    }
+  }
+
+  let nextPlayers = importedPlayers;
+  let nextHistory = importedHistory;
+  let nextPresets = importedPresets;
+  let nextProducts = importedProducts;
+
+  if (mode === 'merge') {
+    const playerMap = new Map<string, Player>();
+    currentStore.players.forEach((p) => playerMap.set(p.id, p));
+    importedPlayers.forEach((p) => playerMap.set(p.id, p));
+    nextPlayers = Array.from(playerMap.values());
+
+    const historyMap = new Map<string, TimerHistoryLog>();
+    currentStore.history.forEach((h) => historyMap.set(h.id, h));
+    importedHistory.forEach((h) => historyMap.set(h.id, h));
+    nextHistory = Array.from(historyMap.values()).sort((a, b) => b.endedAt - a.endedAt);
+
+    const presetMap = new Map<string, TimerPreset>();
+    currentStore.presets.forEach((pr) => presetMap.set(pr.id, pr));
+    importedPresets.forEach((pr) => presetMap.set(pr.id, pr));
+    nextPresets = Array.from(presetMap.values());
+
+    const productMap = new Map<number, ProductItem>();
+    currentStore.products.forEach((pr) => productMap.set(pr.id, pr));
+    importedProducts.forEach((pr) => productMap.set(pr.id, pr));
+    nextProducts = Array.from(productMap.values());
+  }
+
+  const nextStore: PersistedTimerStore = {
+    version: 2,
+    settings: importedSettings,
+    presets: nextPresets.length > 0 ? nextPresets : currentStore.presets,
+    history: nextHistory,
+    ps4Stations: importedPs4.length > 0 ? importedPs4 : currentStore.ps4Stations,
+    poolTables: importedPool.length > 0 ? importedPool : currentStore.poolTables,
+    products: nextProducts.length > 0 ? nextProducts : currentStore.products,
+    revenue: importedRevenue,
+    players: nextPlayers,
+  };
+
+  saveSettingsToStorage(nextStore.settings);
+  savePresetsToStorage(nextStore.presets);
+  saveHistoryToStorage(nextStore.history);
+  saveStationsToStorage(nextStore.ps4Stations);
+  savePoolTablesToStorage(nextStore.poolTables);
+  saveProductsToStorage(nextStore.products);
+  saveRevenueToStorage(nextStore.revenue);
+  savePlayersToStorage(nextStore.players);
+
+  return { ok: true, data: nextStore };
 }
 
 export function formatDurationHMS(totalSeconds: number): string {

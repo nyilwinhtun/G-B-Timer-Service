@@ -1,23 +1,33 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
+  BellOff,
+  BellRing,
   CheckCircle2,
   Clock,
+  Database,
   Disc,
+  Download,
   Gamepad2,
   Minus,
   Monitor,
+  Music,
   Plus,
   Printer,
   Receipt,
   Settings,
   ShoppingBag,
+  Smartphone,
   Sparkles,
   Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { StationCostBreakdown } from '../hooks/useTimer';
 import {
+  AlarmTone,
   AnyStation,
   GameStationType,
   PoolTableSize,
@@ -25,6 +35,7 @@ import {
   ProductCategory,
   ProductItem,
   StationCategory,
+  THEME_PALETTES,
   ThemeMode,
   TimerPreset,
   TimerSettings,
@@ -40,12 +51,199 @@ const POS_CATEGORIES: { id: PosCategory; labelEn: string; labelMy: string }[] = 
   { id: 'CIGARETTE', labelEn: 'Cigarette', labelMy: 'ဆေးလိပ်' },
 ];
 
+const ALARM_TONE_OPTIONS: {
+  id: AlarmTone;
+  labelEn: string;
+  labelMy: string;
+  descEn: string;
+}[] = [
+  {
+    id: 'classic',
+    labelEn: 'Classic Beep',
+    labelMy: 'Classic Beep (ရိုးရိုးအချက်ပေးသံ)',
+    descEn: 'Crisp triple-pulse quartz alarm',
+  },
+  {
+    id: 'digital',
+    labelEn: 'Digital Alarm',
+    labelMy: 'Digital Alarm (ဒစ်ဂျစ်တယ်သံ)',
+    descEn: 'Fast alternating electronic chirp',
+  },
+  {
+    id: 'chime',
+    labelEn: 'Soft Chime',
+    labelMy: 'Soft Chime (ခေါင်းလောင်းသံချို)',
+    descEn: 'Warm harmonic bell arpeggio',
+  },
+];
+
+export interface AlarmAlertModalProps {
+  ringingStations: AnyStation[];
+  calculateStationCosts: (station: AnyStation) => StationCostBreakdown;
+  isLight: boolean;
+  theme?: ThemeMode;
+  lang: 'my' | 'en';
+  onStopStationAlarm: (category: StationCategory, id: number) => void;
+  onStopAllAlarms: () => void;
+  onSnoozeStationAlarm: (category: StationCategory, id: number, extraSeconds?: number) => void;
+  onOpenCheckoutModal: (category: StationCategory, station: AnyStation) => void;
+}
+
+export function AlarmAlertModal({
+  ringingStations,
+  calculateStationCosts,
+  isLight,
+  theme = 'dark',
+  lang,
+  onStopStationAlarm,
+  onStopAllAlarms,
+  onSnoozeStationAlarm,
+  onOpenCheckoutModal,
+}: AlarmAlertModalProps) {
+  const themePalette = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
+  const isOpen = ringingStations.length > 0;
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+        >
+          <motion.div
+            initial={{ scale: 0.9, y: 30, opacity: 0 }}
+            animate={{
+              scale: 1,
+              y: 0,
+              opacity: 1,
+              boxShadow: [
+                '0 0 25px -4px rgba(244,63,94,0.45)',
+                '0 0 55px 2px rgba(244,63,94,0.85)',
+                '0 0 25px -4px rgba(244,63,94,0.45)',
+              ],
+            }}
+            exit={{ scale: 0.9, y: 20, opacity: 0 }}
+            transition={{
+              type: 'spring',
+              stiffness: 380,
+              damping: 26,
+              boxShadow: { duration: 1.2, repeat: Infinity, ease: 'easeInOut' },
+            }}
+            className={`w-full max-w-md rounded-3xl border-2 border-rose-500 p-5 sm:p-6 space-y-5 ${themePalette.surfaceModal}`}
+          >
+            {/* Pulsing Alarm Icon & Title */}
+            <div className="flex flex-col items-center text-center space-y-2.5">
+              <div className="relative">
+                <span className="absolute inset-0 rounded-full bg-rose-500/40 animate-ping" />
+                <div className="relative w-16 h-16 rounded-2xl bg-rose-500 text-white flex items-center justify-center shadow-xl shadow-rose-500/40">
+                  <BellRing className="w-8 h-8 animate-bounce" />
+                </div>
+              </div>
+
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full text-[11px] font-extrabold uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                  {lang === 'my' ? 'အချိန်ပြည့် သတိပေးချက်' : "TIME'S UP ALARM"}
+                </span>
+                <h3 className="text-xl font-extrabold mt-1.5">
+                  {ringingStations.length === 1
+                    ? ringingStations[0].name
+                    : lang === 'my'
+                      ? `${ringingStations.length} ခု အချိန်ပြည့်သွားပါပြီ`
+                      : `${ringingStations.length} Stations Completed!`}
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  {lang === 'my'
+                    ? 'သတ်မှတ်ထားသော အချိန် (00:00) ပြည့်သွားပါပြီ'
+                    : 'Countdown timer reached 00:00'}
+                </p>
+              </div>
+            </div>
+
+            {/* List of ringing stations with individual Snooze / Checkout / Stop */}
+            <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+              {ringingStations.map((st) => {
+                const cat: StationCategory = st.kind === 'game' ? 'ps4' : 'pool';
+                const costs = calculateStationCosts(st);
+                return (
+                  <div
+                    key={`${st.kind}-${st.id}`}
+                    className={`rounded-2xl p-3.5 border border-rose-500/40 space-y-3 ${
+                      isLight ? 'bg-rose-50/90' : 'bg-rose-950/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-extrabold text-sm">{st.name}</p>
+                        <p className="text-xs text-slate-400 font-mono tabular-nums">
+                          {lang === 'my' ? 'ကြာချိန်' : 'Elapsed'}:{' '}
+                          {formatDurationHMS(st.elapsedSeconds)}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] uppercase tracking-wider text-slate-400 block">
+                          {lang === 'my' ? 'ကျသင့်ငွေ' : 'Total Due'}
+                        </span>
+                        <span className="font-mono font-extrabold text-sm text-emerald-400">
+                          {costs.grandTotal.toLocaleString()} MMK
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
+                        onClick={() => onSnoozeStationAlarm(cat, st.id, 300)}
+                        className="min-h-[40px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-400/40 font-bold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {lang === 'my' ? '+၅ မိနစ် တိုးမည်' : 'Snooze +5 Min'}
+                      </motion.button>
+
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
+                        onClick={() => {
+                          onStopStationAlarm(cat, st.id);
+                          onOpenCheckoutModal(cat, st);
+                        }}
+                        className="min-h-[40px] px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-400/40 font-bold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {lang === 'my' ? 'ငွေရှင်းမည်' : 'Checkout'}
+                      </motion.button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Big Prominent Stop Alarm CTA */}
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.95 }}
+              onClick={onStopAllAlarms}
+              className="w-full min-h-[54px] rounded-2xl bg-gradient-to-r from-rose-500 to-red-600 hover:from-rose-400 hover:to-red-500 text-white font-extrabold text-base flex items-center justify-center gap-2.5 shadow-xl shadow-rose-500/35 border border-rose-400"
+            >
+              <BellOff className="w-5 h-5" />
+              {lang === 'my' ? 'အချက်ပေးသံ ပိတ်မည် (Stop Alarm)' : 'Stop Alarm'}
+            </motion.button>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
 export interface OrderModalProps {
   isOpen: boolean;
   station: AnyStation | null;
   category: StationCategory;
   products: ProductItem[];
   isLight: boolean;
+  theme?: ThemeMode;
   lang: 'my' | 'en';
   onClose: () => void;
   onAddOrder: (category: StationCategory, stationId: number, productId: number) => void;
@@ -58,12 +256,14 @@ export function StationOrderModal({
   category,
   products,
   isLight,
+  theme = 'dark',
   lang,
   onClose,
   onAddOrder,
   onRemoveOrder,
 }: OrderModalProps) {
   const [selectedCat, setSelectedCat] = useState<PosCategory>('ALL');
+  const themePalette = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
 
   const filteredProducts =
     selectedCat === 'ALL'
@@ -89,16 +289,12 @@ export function StationOrderModal({
             exit={{ y: 60, opacity: 0, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-lg max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl border p-5 overflow-hidden ${
-              isLight
-                ? 'bg-white border-slate-200 text-slate-900'
-                : 'bg-[#070b14]/95 border-white/10 text-white'
-            }`}
+            className={`w-full sm:max-w-lg max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-3xl border p-5 overflow-hidden ${themePalette.surfaceModal}`}
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-400">
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${themePalette.accentSoftBtn}`}>
                   <ShoppingBag className="w-5 h-5" />
                 </div>
                 <div>
@@ -127,7 +323,7 @@ export function StationOrderModal({
                   onClick={() => setSelectedCat(cat.id)}
                   className={`min-h-[36px] px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all border ${
                     selectedCat === cat.id
-                      ? 'bg-cyan-500 text-slate-950 border-cyan-400 shadow-sm'
+                      ? `${themePalette.accentSolidBtn} shadow-sm`
                       : isLight
                         ? 'bg-slate-100 border-slate-200 text-slate-600'
                         : 'bg-white/5 border-white/10 text-slate-300'
@@ -149,7 +345,7 @@ export function StationOrderModal({
                     key={product.id}
                     className={`flex items-center justify-between p-3 rounded-2xl border ${
                       qty > 0
-                        ? 'bg-cyan-500/10 border-cyan-400/30'
+                        ? themePalette.accentSoftBtn
                         : isLight
                           ? 'bg-slate-50 border-slate-200/80'
                           : 'bg-white/5 border-white/10'
@@ -157,7 +353,7 @@ export function StationOrderModal({
                   >
                     <div className="min-w-0 pr-2">
                       <p className="font-bold text-sm truncate">{product.name}</p>
-                      <p className="text-xs font-mono tabular-nums text-cyan-400">
+                      <p className={`text-xs font-mono tabular-nums ${themePalette.accentText}`}>
                         {product.price.toLocaleString()} MMK
                       </p>
                     </div>
@@ -182,7 +378,7 @@ export function StationOrderModal({
                         type="button"
                         whileTap={{ scale: 0.9 }}
                         onClick={() => onAddOrder(category, station.id, product.id)}
-                        className="w-10 h-10 rounded-xl bg-cyan-500 text-slate-950 font-bold flex items-center justify-center shadow-sm"
+                        className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center shadow-sm ${themePalette.accentSolidBtn}`}
                       >
                         <Plus className="w-4 h-4" />
                       </motion.button>
@@ -206,7 +402,7 @@ export function StationOrderModal({
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 onClick={onClose}
-                className="min-h-[46px] px-6 rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950"
+                className={`min-h-[46px] px-6 rounded-xl font-bold text-sm ${themePalette.accentGradientBtn}`}
               >
                 {lang === 'my' ? 'ပြီးပြီ' : 'Done'}
               </motion.button>
@@ -225,6 +421,7 @@ export interface CheckoutModalProps {
   costs: StationCostBreakdown | null;
   shopName: string;
   isLight: boolean;
+  theme?: ThemeMode;
   lang: 'my' | 'en';
   onClose: () => void;
   onConfirmCheckout: (category: StationCategory, stationId: number, printed: boolean) => void;
@@ -237,10 +434,12 @@ export function CheckoutModal({
   costs,
   shopName,
   isLight,
+  theme = 'dark',
   lang,
   onClose,
   onConfirmCheckout,
 }: CheckoutModalProps) {
+  const themePalette = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
   return (
     <AnimatePresence>
       {isOpen && station && costs && (
@@ -257,11 +456,7 @@ export function CheckoutModal({
             exit={{ y: 60, opacity: 0, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border p-5 space-y-4 ${
-              isLight
-                ? 'bg-white border-slate-200 text-slate-900'
-                : 'bg-[#070b14]/95 border-white/10 text-white'
-            }`}
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border p-5 space-y-4 ${themePalette.surfaceModal}`}
           >
             {/* Header */}
             <div className="flex items-center justify-between">
@@ -288,11 +483,7 @@ export function CheckoutModal({
 
             {/* Receipt Details Card */}
             <div
-              className={`rounded-2xl p-4 border space-y-3 ${
-                isLight
-                  ? 'bg-slate-50 border-slate-200'
-                  : 'bg-white/5 border-white/10'
-              }`}
+              className={`rounded-2xl p-4 border space-y-3 ${themePalette.surfaceSubtle}`}
             >
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-400">
@@ -323,7 +514,7 @@ export function CheckoutModal({
                     <Clock className="w-3.5 h-3.5" />
                     {lang === 'my' ? 'ကြာချိန်' : 'Elapsed Time'}
                   </span>
-                  <span className="font-mono font-bold tabular-nums text-cyan-400">
+                  <span className={`font-mono font-bold tabular-nums ${themePalette.accentText}`}>
                     {formatDurationHMS(station.elapsedSeconds)}
                   </span>
                 </div>
@@ -384,7 +575,7 @@ export function CheckoutModal({
                     : 'bg-white/5 border-white/10 text-slate-200'
                 }`}
               >
-                <Printer className="w-4 h-4 text-cyan-400" />
+                <Printer className={`w-4 h-4 ${themePalette.accentText}`} />
                 {lang === 'my' ? 'ဘောင်ချာထုတ်မည်' : 'Print & Pay'}
               </motion.button>
 
@@ -392,7 +583,7 @@ export function CheckoutModal({
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 onClick={() => onConfirmCheckout(category, station.id, false)}
-                className="min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-cyan-500 text-slate-950 shadow-lg shadow-emerald-500/20"
+                className={`min-h-[48px] rounded-xl font-bold text-sm flex items-center justify-center gap-2 shadow-lg ${themePalette.accentGradientBtn}`}
               >
                 <CheckCircle2 className="w-4 h-4" />
                 {lang === 'my' ? 'ငွေသိမ်းမည်' : 'Confirm Pay'}
@@ -408,6 +599,7 @@ export function CheckoutModal({
 export interface AddStationModalProps {
   isOpen: boolean;
   isLight: boolean;
+  theme?: ThemeMode;
   lang: 'my' | 'en';
   onClose: () => void;
   onAddStation: (
@@ -420,6 +612,7 @@ export interface AddStationModalProps {
 export function AddStationModal({
   isOpen,
   isLight,
+  theme = 'dark',
   lang,
   onClose,
   onAddStation,
@@ -427,6 +620,7 @@ export function AddStationModal({
   const [stationKind, setStationKind] = useState<GameStationType | 'pool'>('ps4');
   const [tableSize, setTableSize] = useState<PoolTableSize>('small');
   const [customName, setCustomName] = useState('');
+  const themePalette = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -456,11 +650,7 @@ export function AddStationModal({
             exit={{ y: 50, opacity: 0, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border p-5 space-y-4 ${
-              isLight
-                ? 'bg-white border-slate-200 text-slate-900'
-                : 'bg-[#070b14]/95 border-white/10 text-white'
-            }`}
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl border p-5 space-y-4 ${themePalette.surfaceModal}`}
           >
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-base">
@@ -491,7 +681,7 @@ export function AddStationModal({
                     onClick={() => setStationKind(option.id as GameStationType | 'pool')}
                     className={`min-h-[48px] p-3 rounded-xl border text-xs font-bold flex items-center gap-2 transition-all ${
                       active
-                        ? 'bg-cyan-500/20 border-cyan-400 text-cyan-300'
+                        ? themePalette.accentSoftActive
                         : isLight
                           ? 'bg-slate-50 border-slate-200 text-slate-600'
                           : 'bg-white/5 border-white/10 text-slate-300'
@@ -542,18 +732,14 @@ export function AddStationModal({
                 placeholder={
                   stationKind === 'pool' ? 'e.g. Table - 3' : 'e.g. TV - 3 (PS5)'
                 }
-                className={`w-full min-h-[46px] px-3.5 rounded-xl border text-sm outline-none focus:border-cyan-400 ${
-                  isLight
-                    ? 'bg-slate-50 border-slate-200 text-slate-900'
-                    : 'bg-white/5 border-white/10 text-white'
-                }`}
+                className={`w-full min-h-[46px] px-3.5 rounded-xl border text-sm outline-none ${themePalette.surfaceInput}`}
               />
             </div>
 
             <motion.button
               type="submit"
               whileTap={{ scale: 0.94 }}
-              className="w-full min-h-[48px] rounded-xl font-bold text-sm bg-gradient-to-r from-cyan-500 to-emerald-500 text-slate-950 shadow-lg shadow-cyan-500/20"
+              className={`w-full min-h-[48px] rounded-xl font-bold text-sm shadow-lg ${themePalette.accentGradientBtn}`}
             >
               {lang === 'my' ? 'အသစ်ထည့်မည်' : 'Create Station'}
             </motion.button>
@@ -573,6 +759,9 @@ export interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<TimerSettings>) => void;
   onAddPreset: (label: string, durationSeconds: number) => void;
   onRemovePreset: (id: string) => void;
+  onTestAlarm?: (tone?: AlarmTone) => void;
+  onExportBackup?: () => void;
+  onImportBackup?: (file: File, mode: 'replace' | 'merge') => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
 }
 
 export function SettingsModal({
@@ -584,10 +773,20 @@ export function SettingsModal({
   onUpdateSettings,
   onAddPreset,
   onRemovePreset,
+  onTestAlarm,
+  onExportBackup,
+  onImportBackup,
 }: SettingsModalProps) {
   const [presetMinutes, setPresetMinutes] = useState('');
   const [presetLabel, setPresetLabel] = useState('');
+  const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
+  const [backupStatus, setBackupStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lang = settings.lang;
+  const themePalette = THEME_PALETTES[settings.theme] ?? THEME_PALETTES.dark;
 
   const handleAddPreset = (e: React.FormEvent) => {
     e.preventDefault();
@@ -615,15 +814,11 @@ export function SettingsModal({
             exit={{ y: 50, opacity: 0, scale: 0.96 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className={`w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 space-y-5 ${
-              isLight
-                ? 'bg-white border-slate-200 text-slate-900'
-                : 'bg-[#070b14]/95 border-white/10 text-white'
-            }`}
+            className={`w-full sm:max-w-lg max-h-[90vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 space-y-5 ${themePalette.surfaceModal}`}
           >
             <div className="flex items-center justify-between pb-3 border-b border-white/10">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-cyan-500/15 border border-cyan-400/30 flex items-center justify-center text-cyan-400">
+                <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${themePalette.accentSoftBtn}`}>
                   <Settings className="w-5 h-5" />
                 </div>
                 <div>
@@ -653,17 +848,114 @@ export function SettingsModal({
                 type="text"
                 value={settings.shopName}
                 onChange={(e) => onUpdateSettings({ shopName: e.target.value })}
-                className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm outline-none focus:border-cyan-400 ${
-                  isLight
-                    ? 'bg-slate-50 border-slate-200 text-slate-900'
-                    : 'bg-white/5 border-white/10 text-white'
-                }`}
+                className={`w-full min-h-[44px] px-3.5 rounded-xl border text-sm outline-none ${themePalette.surfaceInput}`}
               />
+            </div>
+
+            {/* Alarm & Sound Controls */}
+            <div className={`rounded-2xl p-4 border space-y-3.5 ${themePalette.surfaceSubtle}`}>
+              <div className="flex items-center justify-between">
+                <h4 className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${themePalette.accentText}`}>
+                  <BellRing className="w-3.5 h-3.5" />
+                  {lang === 'my' ? 'အချက်ပေးသံနှင့် တုန်ခါမှု (Alarm)' : 'Alarm & Haptic Controls'}
+                </h4>
+                {onTestAlarm && (
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.94 }}
+                    onClick={() => onTestAlarm(settings.alarmTone)}
+                    className={`min-h-[34px] px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 ${themePalette.accentSoftBtn}`}
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                    {lang === 'my' ? 'အသံစမ်းသပ်ရန်' : 'Test Alarm'}
+                  </motion.button>
+                )}
+              </div>
+
+              {/* Sound & Vibration Toggles */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+                  className={`min-h-[46px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
+                    settings.soundEnabled
+                      ? themePalette.accentSoftActive
+                      : isLight
+                        ? 'bg-slate-100 border-slate-200 text-slate-500'
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    {settings.soundEnabled ? (
+                      <Volume2 className="w-4 h-4" />
+                    ) : (
+                      <VolumeX className="w-4 h-4" />
+                    )}
+                    <span>{lang === 'my' ? 'အချက်ပေးသံ' : 'Alarm Sound'}</span>
+                  </span>
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20">
+                    {settings.soundEnabled ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ vibrationEnabled: !settings.vibrationEnabled })
+                  }
+                  className={`min-h-[46px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
+                    settings.vibrationEnabled
+                      ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
+                      : isLight
+                        ? 'bg-slate-100 border-slate-200 text-slate-500'
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                  }`}
+                >
+                  <span className="flex items-center gap-2">
+                    <Smartphone className="w-4 h-4" />
+                    <span>{lang === 'my' ? 'တုန်ခါမှု' : 'Vibration'}</span>
+                  </span>
+                  <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20">
+                    {settings.vibrationEnabled ? 'ON' : 'OFF'}
+                  </span>
+                </button>
+              </div>
+
+              {/* 3 Alarm Tone Choices */}
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">
+                  {lang === 'my' ? 'အချက်ပေးသံ ရွေးချယ်ရန် (၃ မျိုး)' : 'Alarm Tone (3 Web Audio Tones)'}
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {ALARM_TONE_OPTIONS.map((tone) => {
+                    const isSelected = settings.alarmTone === tone.id;
+                    return (
+                      <button
+                        key={tone.id}
+                        type="button"
+                        onClick={() => {
+                          onUpdateSettings({ alarmTone: tone.id });
+                          onTestAlarm?.(tone.id);
+                        }}
+                        className={`min-h-[44px] px-2.5 py-2 rounded-xl border text-xs font-bold flex flex-col items-center justify-center text-center transition-all ${
+                          isSelected
+                            ? themePalette.accentSolidBtn
+                            : isLight
+                              ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                              : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="truncate max-w-full">{tone.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* Hourly Rates Grid */}
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2.5">
+              <h4 className={`text-xs font-bold uppercase tracking-wider mb-2.5 ${themePalette.accentText}`}>
                 {lang === 'my' ? 'တစ်နာရီ နှုန်းထားများ (MMK)' : 'Hourly & Game Rates (MMK)'}
               </h4>
               <div className="grid grid-cols-2 gap-3">
@@ -689,11 +981,7 @@ export function SettingsModal({
                           [field.key]: Math.max(0, Number(e.target.value) || 0),
                         })
                       }
-                      className={`w-full min-h-[42px] px-3 rounded-xl border font-mono tabular-nums text-sm outline-none focus:border-cyan-400 ${
-                        isLight
-                          ? 'bg-slate-50 border-slate-200 text-slate-900'
-                          : 'bg-white/5 border-white/10 text-white'
-                      }`}
+                      className={`w-full min-h-[42px] px-3 rounded-xl border font-mono tabular-nums text-sm outline-none ${themePalette.surfaceInput}`}
                     />
                   </div>
                 ))}
@@ -702,7 +990,7 @@ export function SettingsModal({
 
             {/* Theme Palette Selection */}
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2">
+              <h4 className={`text-xs font-bold uppercase tracking-wider mb-2 ${themePalette.accentText}`}>
                 {lang === 'my' ? 'အရောင် ဒီဇိုင်း' : 'Color Theme'}
               </h4>
               <div className="grid grid-cols-4 gap-2">
@@ -713,28 +1001,37 @@ export function SettingsModal({
                     { id: 'emerald', label: 'Emerald' },
                     { id: 'ocean', label: 'Ocean' },
                   ] as { id: ThemeMode; label: string }[]
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => onUpdateSettings({ theme: t.id })}
-                    className={`min-h-[40px] rounded-xl text-xs font-bold border transition-all ${
-                      settings.theme === t.id
-                        ? 'bg-cyan-500 text-slate-950 border-cyan-400'
-                        : isLight
-                          ? 'bg-slate-100 border-slate-200 text-slate-700'
-                          : 'bg-white/5 border-white/10 text-slate-300'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                ).map((t) => {
+                  const optionPalette = THEME_PALETTES[t.id];
+                  const isSelected = settings.theme === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onUpdateSettings({ theme: t.id })}
+                      className={`min-h-[40px] rounded-xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
+                        isSelected
+                          ? optionPalette.accentSolidBtn
+                          : isLight
+                            ? 'bg-slate-100 border-slate-200 text-slate-700'
+                            : 'bg-white/5 border-white/10 text-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          isSelected ? 'bg-current' : optionPalette.swatchDot
+                        }`}
+                      />
+                      {t.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
             {/* Timer Countdown Presets Manager */}
             <div>
-              <h4 className="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2">
+              <h4 className={`text-xs font-bold uppercase tracking-wider mb-2 ${themePalette.accentText}`}>
                 {lang === 'my' ? 'အချိန်သတ်မှတ်ချက်များ (Presets)' : 'Countdown Presets'}
               </h4>
               <div className="flex flex-wrap gap-2 mb-3">
@@ -767,11 +1064,7 @@ export function SettingsModal({
                   placeholder={lang === 'my' ? 'အမည် (ဥပမာ 45 Min)' : 'Label (e.g. 45m)'}
                   value={presetLabel}
                   onChange={(e) => setPresetLabel(e.target.value)}
-                  className={`col-span-5 min-h-[42px] px-3 rounded-xl border text-xs outline-none ${
-                    isLight
-                      ? 'bg-slate-50 border-slate-200'
-                      : 'bg-white/5 border-white/10'
-                  }`}
+                  className={`col-span-5 min-h-[42px] px-3 rounded-xl border text-xs outline-none ${themePalette.surfaceInput}`}
                 />
                 <input
                   type="number"
@@ -779,20 +1072,154 @@ export function SettingsModal({
                   placeholder={lang === 'my' ? 'မိနစ်' : 'Minutes'}
                   value={presetMinutes}
                   onChange={(e) => setPresetMinutes(e.target.value)}
-                  className={`col-span-4 min-h-[42px] px-3 rounded-xl border text-xs font-mono outline-none ${
-                    isLight
-                      ? 'bg-slate-50 border-slate-200'
-                      : 'bg-white/5 border-white/10'
-                  }`}
+                  className={`col-span-4 min-h-[42px] px-3 rounded-xl border text-xs font-mono outline-none ${themePalette.surfaceInput}`}
                 />
                 <button
                   type="submit"
-                  className="col-span-3 min-h-[42px] rounded-xl font-bold text-xs bg-cyan-500 text-slate-950"
+                  className={`col-span-3 min-h-[42px] rounded-xl font-bold text-xs ${themePalette.accentSolidBtn}`}
                 >
                   + {lang === 'my' ? 'ထည့်' : 'Add'}
                 </button>
               </form>
             </div>
+
+            {/* Data Backup & Restore (M6) */}
+            {(onExportBackup || onImportBackup) && (
+              <div className={`rounded-2xl p-4 border space-y-3 ${themePalette.surfaceSubtle}`}>
+                <div className="flex items-center justify-between">
+                  <h4
+                    className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${themePalette.accentText}`}
+                  >
+                    <Database className="w-3.5 h-3.5" />
+                    {lang === 'my'
+                      ? 'Data Backup & Restore (ဒေတာ သိမ်းဆည်းခြင်းနှင့် ပြန်တင်ခြင်း)'
+                      : 'Data Backup & Restore'}
+                  </h4>
+                </div>
+                <p className="text-[11px] text-slate-400 leading-relaxed">
+                  {lang === 'my'
+                    ? 'သတိပေးချက် (Reminder): Browser cache မရှင်းမီ သို့မဟုတ် စက်မပြောင်းမီ ပုံမှန်ကစားသမားများ (Players)၊ လက်ကျန်အချိန်များနှင့် မှတ်တမ်းများ မပျောက်ဆုံးစေရန် Backup JSON ဖိုင်ကို ပုံမှန် Export ထုတ်၍ သိမ်းဆည်းထားပါ။'
+                    : 'Reminder: All player time balances, history logs, and settings are stored locally in your browser. Please export a JSON backup regularly before clearing browser data or switching devices.'}
+                </p>
+
+                {backupStatus && (
+                  <div
+                    className={`p-2.5 rounded-xl border text-xs font-bold ${
+                      backupStatus.type === 'success'
+                        ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                        : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                    }`}
+                  >
+                    {backupStatus.message}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-slate-400 text-[11px]">
+                    {lang === 'my' ? 'ပြန်တင်မည့်ပုံစံ -' : 'Restore Mode:'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('replace')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                      importMode === 'replace'
+                        ? themePalette.accentSolidBtn
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    {lang === 'my' ? 'အစားထိုးမည် (Replace)' : 'Replace All'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setImportMode('merge')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                      importMode === 'merge'
+                        ? themePalette.accentSolidBtn
+                        : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    {lang === 'my' ? 'ပေါင်းစပ်မည် (Merge)' : 'Merge Data'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {onExportBackup && (
+                    <motion.button
+                      type="button"
+                      whileTap={{ scale: 0.94 }}
+                      onClick={() => {
+                        onExportBackup();
+                        setBackupStatus({
+                          type: 'success',
+                          message:
+                            lang === 'my'
+                              ? 'Backup JSON ဖိုင် ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။'
+                              : 'Backup JSON file downloaded successfully.',
+                        });
+                      }}
+                      className={`min-h-[44px] px-3 rounded-xl font-bold text-xs border flex items-center justify-center gap-1.5 ${themePalette.accentSoftBtn}`}
+                    >
+                      <Download className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {lang === 'my'
+                          ? 'Export Backup (JSON)'
+                          : 'Export Backup (JSON)'}
+                      </span>
+                    </motion.button>
+                  )}
+
+                  {onImportBackup && (
+                    <>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        className="hidden"
+                        onChange={async (e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          setBackupStatus(null);
+                          const res = await onImportBackup(file, importMode);
+                          if (res.cancelled) return;
+                          if (!res.ok) {
+                            setBackupStatus({
+                              type: 'error',
+                              message: res.error ?? 'Invalid backup JSON file.',
+                            });
+                          } else {
+                            setBackupStatus({
+                              type: 'success',
+                              message:
+                                lang === 'my'
+                                  ? 'ဒေတာများ အောင်မြင်စွာ ပြန်တင်ပြီးပါပြီ!'
+                                  : 'Backup data restored successfully!',
+                            });
+                          }
+                        }}
+                      />
+                      <motion.button
+                        type="button"
+                        whileTap={{ scale: 0.94 }}
+                        onClick={() => fileInputRef.current?.click()}
+                        className={`min-h-[44px] px-3 rounded-xl font-bold text-xs border flex items-center justify-center gap-1.5 ${
+                          isLight
+                            ? 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                            : 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+                        }`}
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {lang === 'my'
+                            ? 'Import Backup (JSON)'
+                            : 'Import Backup (JSON)'}
+                        </span>
+                      </motion.button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}
@@ -802,14 +1229,21 @@ export function SettingsModal({
 
 export interface AddProductFormProps {
   isLight: boolean;
+  theme?: ThemeMode;
   lang: 'my' | 'en';
   onAddProduct: (name: string, price: number, category: ProductCategory) => void;
 }
 
-export function AddProductForm({ isLight, lang, onAddProduct }: AddProductFormProps) {
+export function AddProductForm({
+  isLight: _isLight,
+  theme = 'dark',
+  lang,
+  onAddProduct,
+}: AddProductFormProps) {
   const [name, setName] = useState('');
   const [price, setPrice] = useState('');
   const [category, setCategory] = useState<ProductCategory>('DRINKS');
+  const themePalette = THEME_PALETTES[theme] ?? THEME_PALETTES.dark;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -823,12 +1257,10 @@ export function AddProductForm({ isLight, lang, onAddProduct }: AddProductFormPr
   return (
     <form
       onSubmit={handleSubmit}
-      className={`rounded-2xl backdrop-blur-md border p-4 space-y-3 ${
-        isLight ? 'bg-white/90 border-slate-200' : 'bg-white/5 border-white/10'
-      }`}
+      className={`rounded-2xl backdrop-blur-md border p-4 space-y-3 ${themePalette.surfaceCard}`}
     >
       <h3 className="text-sm font-bold flex items-center gap-2">
-        <Plus className="w-4 h-4 text-cyan-400" />
+        <Plus className={`w-4 h-4 ${themePalette.accentText}`} />
         {lang === 'my' ? 'ပစ္စည်းအသစ် ထည့်သွင်းရန်' : 'Add New Menu Item'}
       </h3>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -837,11 +1269,7 @@ export function AddProductForm({ isLight, lang, onAddProduct }: AddProductFormPr
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder={lang === 'my' ? 'ပစ္စည်းအမည်' : 'Item Name'}
-          className={`min-h-[44px] px-3.5 rounded-xl border text-sm outline-none focus:border-cyan-400 ${
-            isLight
-              ? 'bg-slate-50 border-slate-200 text-slate-900'
-              : 'bg-black/30 border-white/10 text-white'
-          }`}
+          className={`min-h-[44px] px-3.5 rounded-xl border text-sm outline-none ${themePalette.surfaceInput}`}
         />
         <input
           type="number"
@@ -850,21 +1278,13 @@ export function AddProductForm({ isLight, lang, onAddProduct }: AddProductFormPr
           value={price}
           onChange={(e) => setPrice(e.target.value)}
           placeholder={lang === 'my' ? 'ဈေးနှုန်း (MMK)' : 'Price (MMK)'}
-          className={`min-h-[44px] px-3.5 rounded-xl border font-mono text-sm outline-none focus:border-cyan-400 ${
-            isLight
-              ? 'bg-slate-50 border-slate-200 text-slate-900'
-              : 'bg-black/30 border-white/10 text-white'
-          }`}
+          className={`min-h-[44px] px-3.5 rounded-xl border font-mono text-sm outline-none ${themePalette.surfaceInput}`}
         />
         <div className="flex gap-2">
           <select
             value={category}
             onChange={(e) => setCategory(e.target.value as ProductCategory)}
-            className={`flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold outline-none ${
-              isLight
-                ? 'bg-slate-50 border-slate-200 text-slate-900'
-                : 'bg-black/30 border-white/10 text-white'
-            }`}
+            className={`flex-1 min-h-[44px] px-3 rounded-xl border text-xs font-semibold outline-none ${themePalette.surfaceInput}`}
           >
             {POS_CATEGORIES.filter((c) => c.id !== 'ALL').map((c) => (
               <option key={c.id} value={c.id} className="bg-slate-900 text-white">
@@ -875,7 +1295,7 @@ export function AddProductForm({ isLight, lang, onAddProduct }: AddProductFormPr
           <motion.button
             type="submit"
             whileTap={{ scale: 0.94 }}
-            className="min-h-[44px] px-4 rounded-xl font-bold text-xs bg-cyan-500 text-slate-950 shrink-0"
+            className={`min-h-[44px] px-4 rounded-xl font-bold text-xs shrink-0 ${themePalette.accentSolidBtn}`}
           >
             {lang === 'my' ? 'ထည့်မည်' : 'Add'}
           </motion.button>
