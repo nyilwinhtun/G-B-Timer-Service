@@ -384,16 +384,23 @@ export function App() {
     lang,
   };
 
-  return (
-    <div className="min-h-screen w-full max-w-full pb-28 touch-pan-y">
-      {/* Subtle Ambient OLED Background Glows */}
-      {!isLight && (
-        <div className="fixed inset-0 pointer-events-none overflow-hidden -z-10">
-          <div className={`absolute -top-28 -left-28 w-80 h-80 rounded-full blur-3xl ${themePalette.glowPrimary}`} />
-          <div className={`absolute top-1/3 -right-28 w-80 h-80 rounded-full blur-3xl ${themePalette.glowSecondary}`} />
-        </div>
-      )}
+  useEffect(() => {
+    document.body.style.overflow = '';
+    return () => {
+      document.body.style.overflow = '';
+    };
+  }, [
+    activeOrderStation,
+    activeCheckoutStation,
+    activePlayerStartStation,
+    isAddStationOpen,
+    isSettingsOpen,
+    isPlayersModalOpen,
+    ringingStations.length,
+  ]);
 
+  return (
+    <div className="min-h-screen w-full max-w-full pb-28">
       <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3.5 pb-24 space-y-4">
         {/* Top Glassmorphism Header */}
         <header
