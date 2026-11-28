@@ -228,11 +228,9 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
       unlockAudio();
     };
     window.addEventListener('pointerdown', handleGesture, { passive: true });
-    window.addEventListener('touchstart', handleGesture, { passive: true });
     window.addEventListener('keydown', handleGesture, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', handleGesture);
-      window.removeEventListener('touchstart', handleGesture);
       window.removeEventListener('keydown', handleGesture);
     };
   }, [unlockAudio]);

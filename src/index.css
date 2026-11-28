@@ -57,18 +57,22 @@
 
 html,
 body {
-  background-color: var(--bg-main);
-  color: var(--text-main);
-  overscroll-behavior-y: none;
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior-y: none;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
+  background-color: var(--bg-main);
+  color: var(--text-main);
   -webkit-tap-highlight-color: transparent;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 #root {
-  min-height: 100vh;
+  height: auto;
+  min-height: 100%;
   width: 100%;
   touch-action: pan-y;
 }

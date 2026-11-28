@@ -1353,7 +1353,7 @@ export function SettingsModal({
                   {lang === 'my' ? 'App ဗားရှင်း (PWA Update)' : 'App Version & Updates'}
                 </p>
                 <p className="text-[11px] font-mono text-slate-400 truncate mt-0.5">
-                  v2.1.0 • Build {buildStamp}
+                  v2.1-scroll-fix • Build {buildStamp}
                 </p>
               </div>
               <motion.button
