@@ -1,0 +1,95 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+:root[data-theme="dark"] {
+  --bg-main: #03050a;
+  --bg-surface: rgba(255, 255, 255, 0.05);
+  --bg-surface-hover: rgba(255, 255, 255, 0.08);
+  --border-color: rgba(255, 255, 255, 0.1);
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+  --accent-primary: #06b6d4;
+  --accent-glow: rgba(6, 182, 212, 0.35);
+  --accent-text: #22d3ee;
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg-main: #f1f5f9;
+  --bg-surface: rgba(255, 255, 255, 0.85);
+  --bg-surface-hover: rgba(255, 255, 255, 0.96);
+  --border-color: rgba(15, 23, 42, 0.1);
+  --text-main: #0f172a;
+  --text-muted: #64748b;
+  --accent-primary: #0891b2;
+  --accent-glow: rgba(8, 145, 178, 0.22);
+  --accent-text: #0e7490;
+  color-scheme: light;
+}
+
+:root[data-theme="emerald"] {
+  --bg-main: #02140f;
+  --bg-surface: rgba(16, 185, 129, 0.06);
+  --bg-surface-hover: rgba(16, 185, 129, 0.11);
+  --border-color: rgba(52, 211, 153, 0.14);
+  --text-main: #ecfdf5;
+  --text-muted: #6ee7b7;
+  --accent-primary: #10b981;
+  --accent-glow: rgba(16, 185, 129, 0.35);
+  --accent-text: #34d399;
+  color-scheme: dark;
+}
+
+:root[data-theme="ocean"] {
+  --bg-main: #03111c;
+  --bg-surface: rgba(56, 189, 248, 0.06);
+  --bg-surface-hover: rgba(56, 189, 248, 0.11);
+  --border-color: rgba(56, 189, 248, 0.14);
+  --text-main: #f0f9ff;
+  --text-muted: #7dd3fc;
+  --accent-primary: #0284c7;
+  --accent-glow: rgba(2, 132, 199, 0.35);
+  --accent-text: #38bdf8;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  overflow-x: hidden;
+  max-width: 100vw;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.glass-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.accent-btn {
+  background-color: var(--accent-primary);
+  box-shadow: 0 4px 20px var(--accent-glow);
+}
+
+.accent-btn:hover {
+  filter: brightness(1.08);
+}
+
+.accent-text {
+  color: var(--accent-text);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
