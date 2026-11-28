@@ -762,6 +762,8 @@ export interface SettingsModalProps {
   onTestAlarm?: (tone?: AlarmTone) => void;
   onExportBackup?: () => void;
   onImportBackup?: (file: File, mode: 'replace' | 'merge') => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
+  isInstallable?: boolean;
+  onInstallApp?: () => Promise<boolean>;
 }
 
 export function SettingsModal({
@@ -776,6 +778,8 @@ export function SettingsModal({
   onTestAlarm,
   onExportBackup,
   onImportBackup,
+  isInstallable,
+  onInstallApp,
 }: SettingsModalProps) {
   const [presetMinutes, setPresetMinutes] = useState('');
   const [presetLabel, setPresetLabel] = useState('');
@@ -838,6 +842,42 @@ export function SettingsModal({
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {/* Subtle PWA Install App Banner inside Settings when installable */}
+            {isInstallable && onInstallApp && (
+              <div
+                className={`rounded-2xl p-3.5 border flex items-center justify-between gap-3 ${themePalette.surfaceSubtle}`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${themePalette.accentSoftBtn}`}
+                  >
+                    <Download className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-xs font-extrabold truncate">
+                      {lang === 'my' ? 'App အဖြစ် သွင်းယူရန်' : 'Install GB Timer App'}
+                    </p>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {lang === 'my'
+                        ? 'ဖုန်း သို့မဟုတ် ကွန်ပျူတာတွင် Offline သုံးနိုင်သည်'
+                        : 'Add to Home Screen for full-screen offline use'}
+                    </p>
+                  </div>
+                </div>
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => {
+                    void onInstallApp();
+                  }}
+                  className={`min-h-[38px] px-3.5 rounded-xl font-bold text-xs flex items-center gap-1.5 shrink-0 ${themePalette.accentSolidBtn}`}
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{lang === 'my' ? 'Install App' : 'Install App'}</span>
+                </motion.button>
+              </div>
+            )}
 
             {/* Shop Name */}
             <div>
@@ -919,6 +959,38 @@ export function SettingsModal({
                     {settings.vibrationEnabled ? 'ON' : 'OFF'}
                   </span>
                 </button>
+              </div>
+
+              {/* Alarm Volume Slider (0% - 100%, Default 100%) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor="alarm-volume-slider"
+                    className="font-semibold text-slate-300 flex items-center gap-1.5"
+                  >
+                    <Volume2 className={`w-3.5 h-3.5 ${themePalette.accentText}`} />
+                    <span>
+                      {lang === 'my' ? 'အချက်ပေးသံ အတိုးအကျယ် (Volume)' : 'Alarm Volume'}
+                    </span>
+                  </label>
+                  <span className={`font-mono font-extrabold tabular-nums ${themePalette.accentText}`}>
+                    {Math.round((settings.soundVolume ?? 1) * 100)}%
+                  </span>
+                </div>
+                <input
+                  id="alarm-volume-slider"
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={settings.soundVolume ?? 1}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      soundVolume: Math.max(0.1, Math.min(1, Number(e.target.value) || 1)),
+                    })
+                  }
+                  className="w-full h-2 rounded-lg appearance-none cursor-pointer accent-cyan-400 bg-white/15"
+                />
               </div>
 
               {/* 3 Alarm Tone Choices */}

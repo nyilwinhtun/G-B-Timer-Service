@@ -91,15 +91,23 @@ export function useWakeLock(options: UseWakeLockOptions = {}): UseWakeLockReturn
   useEffect(() => {
     if (!isSupported || !enabled || !active) return;
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && enabled && active) {
+    const handleVisibilityOrFocus = () => {
+      if (
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        enabled &&
+        active
+      ) {
         void requestWakeLock();
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('pageshow', handleVisibilityOrFocus);
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('pageshow', handleVisibilityOrFocus);
     };
   }, [isSupported, enabled, active, requestWakeLock]);
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Player, PlayerHistoryEntry } from '../types/timer';
 import { loadPlayersFromStorage, savePlayersToStorage } from '../utils/storage';
 
@@ -28,9 +28,28 @@ export function usePlayers(initialPlayers?: Player[]) {
   );
   const [searchQuery, setSearchQuery] = useState('');
 
+  const playersRef = useRef(players);
+  playersRef.current = players;
+
   useEffect(() => {
     savePlayersToStorage(players);
   }, [players]);
+
+  // Also flush players immediately on visibilitychange / pagehide / beforeunload
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const flushPlayers = () => {
+      savePlayersToStorage(playersRef.current);
+    };
+    document.addEventListener('visibilitychange', flushPlayers);
+    window.addEventListener('pagehide', flushPlayers);
+    window.addEventListener('beforeunload', flushPlayers);
+    return () => {
+      document.removeEventListener('visibilitychange', flushPlayers);
+      window.removeEventListener('pagehide', flushPlayers);
+      window.removeEventListener('beforeunload', flushPlayers);
+    };
+  }, []);
 
   const filteredPlayers = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();

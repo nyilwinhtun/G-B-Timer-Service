@@ -3,7 +3,9 @@ import { AlarmTone } from '../types/timer';
 
 export type SoundKind = 'start' | 'pause' | 'complete' | 'checkout' | 'click';
 
-export const ALARM_VIBRATION_PATTERN: number[] = [400, 200, 400, 200, 400];
+export const ALARM_VIBRATION_PATTERN: number[] = [350, 150, 350, 150, 350];
+const ALARM_LOOP_INTERVAL_MS = 1200;
+const ALARM_SAFETY_AUTO_STOP_MS = 3 * 60 * 1000; // 3 minutes safety auto-stop
 
 export interface UseSoundOptions {
   soundEnabled: boolean;
@@ -13,6 +15,7 @@ export interface UseSoundOptions {
   onToggleSound?: (enabled: boolean) => void;
   onToggleVibration?: (enabled: boolean) => void;
   onChangeAlarmTone?: (tone: AlarmTone) => void;
+  onSafetyAutoStop?: () => void;
 }
 
 export interface UseSoundReturn {
@@ -40,16 +43,20 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   const {
     soundEnabled,
     vibrationEnabled,
-    volume = 0.75,
+    volume = 1.0,
     alarmTone = 'classic',
     onToggleSound,
     onToggleVibration,
     onChangeAlarmTone,
+    onSafetyAutoStop,
   } = options;
 
   const audioCtxRef = useRef<AudioContext | null>(null);
+  const compressorRef = useRef<DynamicsCompressorNode | null>(null);
+  const masterGainRef = useRef<GainNode | null>(null);
   const isUnlockedRef = useRef<boolean>(false);
   const alarmIntervalRef = useRef<number | null>(null);
+  const safetyTimeoutRef = useRef<number | null>(null);
   const activeOscillatorsRef = useRef<OscillatorNode[]>([]);
   const [isAlarmPlaying, setIsAlarmPlaying] = useState(false);
 
@@ -62,32 +69,79 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   alarmToneRef.current = alarmTone;
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
+  const onSafetyAutoStopRef = useRef(onSafetyAutoStop);
+  onSafetyAutoStopRef.current = onSafetyAutoStop;
 
   const isVibrationSupported =
     typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
 
-  const getAudioContext = useCallback((): AudioContext | null => {
+  const getAudioChain = useCallback((): {
+    ctx: AudioContext;
+    output: AudioNode;
+  } | null => {
     if (typeof window === 'undefined') return null;
     if (!audioCtxRef.current) {
       const AudioCtx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return null;
-      audioCtxRef.current = new AudioCtx();
+      const ctx = new AudioCtx();
+      audioCtxRef.current = ctx;
+
+      // Build punchy, high-clarity loudness chain:
+      // Oscillators -> per-note Gain -> DynamicsCompressorNode -> Master GainNode -> destination
+      const compressor = ctx.createDynamicsCompressor();
+      compressor.threshold.setValueAtTime(-22, ctx.currentTime);
+      compressor.knee.setValueAtTime(6, ctx.currentTime);
+      compressor.ratio.setValueAtTime(12, ctx.currentTime);
+      compressor.attack.setValueAtTime(0.002, ctx.currentTime);
+      compressor.release.setValueAtTime(0.08, ctx.currentTime);
+
+      const masterGain = ctx.createGain();
+      const safeVol = Math.max(0.01, Math.min(1, volumeRef.current));
+      masterGain.gain.setValueAtTime(safeVol * 1.35, ctx.currentTime);
+
+      compressor.connect(masterGain);
+      masterGain.connect(ctx.destination);
+
+      compressorRef.current = compressor;
+      masterGainRef.current = masterGain;
     }
-    if (audioCtxRef.current.state === 'suspended') {
-      void audioCtxRef.current.resume().catch(() => undefined);
+
+    const ctx = audioCtxRef.current;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => undefined);
     }
-    return audioCtxRef.current;
+
+    if (masterGainRef.current) {
+      const safeVol = Math.max(0.01, Math.min(1, volumeRef.current));
+      masterGainRef.current.gain.setValueAtTime(safeVol * 1.35, ctx.currentTime);
+    }
+
+    return {
+      ctx,
+      output: compressorRef.current ?? ctx.destination,
+    };
   }, []);
+
+  // Live-update masterGain whenever volume slider changes in Settings
+  useEffect(() => {
+    const ctx = audioCtxRef.current;
+    const masterGain = masterGainRef.current;
+    if (ctx && masterGain) {
+      const safeVol = Math.max(0.01, Math.min(1, volume));
+      masterGain.gain.setValueAtTime(safeVol * 1.35, ctx.currentTime);
+    }
+  }, [volume]);
 
   /**
    * Unlocks Web Audio API on mobile browsers (iOS Safari / Android Chrome)
    * by resuming AudioContext and playing a silent 1-frame buffer inside a user gesture.
    */
   const unlockAudio = useCallback(() => {
-    const ctx = getAudioContext();
-    if (!ctx) return;
+    const chain = getAudioChain();
+    if (!chain) return;
+    const { ctx } = chain;
 
     if (ctx.state === 'suspended') {
       void ctx.resume().catch(() => undefined);
@@ -105,7 +159,7 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
         // Ignore if context is not ready yet
       }
     }
-  }, [getAudioContext]);
+  }, [getAudioChain]);
 
   // Automatically unlock audio on first user tap/click anywhere in the document
   useEffect(() => {
@@ -139,11 +193,12 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   const scheduleNote = useCallback(
     (
       ctx: AudioContext,
+      output: AudioNode,
       freq: number,
       startOffset: number,
       duration: number,
-      type: OscillatorType = 'sine',
-      gainMultiplier = 0.4,
+      type: OscillatorType = 'square',
+      gainMultiplier = 0.85,
     ) => {
       const safeVol = Math.max(0.01, Math.min(1, volumeRef.current));
       const now = ctx.currentTime;
@@ -155,11 +210,12 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
 
       const peakGain = Math.max(0.02, safeVol * gainMultiplier);
       gain.gain.setValueAtTime(0.0001, now + startOffset);
-      gain.gain.exponentialRampToValueAtTime(peakGain, now + startOffset + 0.015);
+      gain.gain.linearRampToValueAtTime(peakGain, now + startOffset + 0.008);
+      gain.gain.setValueAtTime(peakGain, now + startOffset + Math.max(0.01, duration - 0.015));
       gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(output);
 
       activeOscillatorsRef.current.push(osc);
       osc.onended = () => {
@@ -173,70 +229,89 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   );
 
   /**
-   * Plays a single cycle of one of the 3 synthesized Web Audio API alarm tones:
-   * - 'classic': Classic Beep (crisp quartz alarm triple-pulse)
-   * - 'digital': Digital Alarm (fast alternating high-tech double-chirp)
-   * - 'chime': Soft Chime (warm harmonic major-9th bell arpeggio)
+   * Schedules a punchy dual-tone layered beep (square + sawtooth simultaneously)
+   * routed through the DynamicsCompressorNode so phone speakers cut through a noisy shop.
+   */
+  const scheduleDualAlarmPulse = useCallback(
+    (
+      ctx: AudioContext,
+      output: AudioNode,
+      primaryFreq: number,
+      secondaryFreq: number,
+      startOffset: number,
+      duration: number,
+      primaryWave: OscillatorType = 'square',
+      secondaryWave: OscillatorType = 'sawtooth',
+    ) => {
+      scheduleNote(ctx, output, primaryFreq, startOffset, duration, primaryWave, 0.95);
+      scheduleNote(ctx, output, secondaryFreq, startOffset, duration, secondaryWave, 0.75);
+    },
+    [scheduleNote],
+  );
+
+  /**
+   * Plays a single 4-beep high-output cycle (designed to repeat every 1.2s):
+   * - 'classic': 4 rapid punchy 880Hz / 1320Hz alternating dual-tone square+sawtooth pulses
+   * - 'digital': 4 rapid high-clarity 1046.5Hz / 1567.98Hz digital alarm clock pulses
+   * - 'chime': 4 bright harmonic dual-oscillator bell pulses (880Hz -> 1108.73Hz -> 1318.51Hz -> 1760Hz)
    */
   const playAlarmTone = useCallback(
     (toneOverride?: AlarmTone, forcePlay = false) => {
       unlockAudio();
       if (!forcePlay && !soundEnabledRef.current) return;
-      const ctx = getAudioContext();
-      if (!ctx) return;
+      const chain = getAudioChain();
+      if (!chain) return;
+      const { ctx, output } = chain;
 
       const selectedTone = toneOverride ?? alarmToneRef.current;
 
       if (selectedTone === 'classic') {
-        // Classic Beep: 3 sharp square-wave alarm pulses followed by a higher accent
-        scheduleNote(ctx, 880, 0, 0.14, 'square', 0.38); // A5
-        scheduleNote(ctx, 880, 0.18, 0.14, 'square', 0.38); // A5
-        scheduleNote(ctx, 880, 0.36, 0.14, 'square', 0.38); // A5
-        scheduleNote(ctx, 1174.66, 0.56, 0.28, 'square', 0.42); // D6
+        // 4 rapid alternating 880Hz / 1320Hz dual-tone beeps (square + sawtooth)
+        scheduleDualAlarmPulse(ctx, output, 880, 1320, 0.0, 0.14, 'square', 'sawtooth');
+        scheduleDualAlarmPulse(ctx, output, 1320, 880, 0.18, 0.14, 'square', 'sawtooth');
+        scheduleDualAlarmPulse(ctx, output, 880, 1320, 0.36, 0.14, 'square', 'sawtooth');
+        scheduleDualAlarmPulse(ctx, output, 1320, 1760, 0.54, 0.22, 'square', 'sawtooth');
       } else if (selectedTone === 'digital') {
-        // Digital Alarm: Rapid 4-beep electronic cadence repeated twice
-        const pairs = [0, 0.48];
-        pairs.forEach((base) => {
-          scheduleNote(ctx, 1046.5, base + 0.0, 0.08, 'sawtooth', 0.34); // C6
-          scheduleNote(ctx, 1318.51, base + 0.1, 0.08, 'sawtooth', 0.34); // E6
-          scheduleNote(ctx, 1046.5, base + 0.2, 0.08, 'sawtooth', 0.34); // C6
-          scheduleNote(ctx, 1567.98, base + 0.3, 0.12, 'sawtooth', 0.38); // G6
-        });
+        // High-piercing digital alarm clock 4 rapid pulses
+        scheduleDualAlarmPulse(ctx, output, 1046.5, 1318.51, 0.0, 0.12, 'sawtooth', 'square');
+        scheduleDualAlarmPulse(ctx, output, 1318.51, 1567.98, 0.16, 0.12, 'sawtooth', 'square');
+        scheduleDualAlarmPulse(ctx, output, 1046.5, 1318.51, 0.32, 0.12, 'sawtooth', 'square');
+        scheduleDualAlarmPulse(ctx, output, 1567.98, 2093.0, 0.48, 0.22, 'sawtooth', 'square');
       } else {
-        // Soft Chime: Warm resonant bell chord arpeggio (C5 -> E5 -> G5 -> B5 -> D6)
-        scheduleNote(ctx, 523.25, 0.0, 0.45, 'sine', 0.45); // C5
-        scheduleNote(ctx, 659.25, 0.12, 0.45, 'triangle', 0.4); // E5
-        scheduleNote(ctx, 783.99, 0.24, 0.5, 'sine', 0.42); // G5
-        scheduleNote(ctx, 987.77, 0.36, 0.55, 'triangle', 0.38); // B5
-        scheduleNote(ctx, 1174.66, 0.48, 0.7, 'sine', 0.45); // D6
+        // Loud bright harmonic chime (4 rapid ascending dual-tone pulses)
+        scheduleDualAlarmPulse(ctx, output, 880, 1760, 0.0, 0.15, 'square', 'triangle');
+        scheduleDualAlarmPulse(ctx, output, 1108.73, 2217.46, 0.18, 0.15, 'square', 'triangle');
+        scheduleDualAlarmPulse(ctx, output, 1318.51, 2637.02, 0.36, 0.15, 'square', 'triangle');
+        scheduleDualAlarmPulse(ctx, output, 1760, 880, 0.54, 0.28, 'square', 'sawtooth');
       }
     },
-    [getAudioContext, scheduleNote, unlockAudio],
+    [getAudioChain, scheduleDualAlarmPulse, unlockAudio],
   );
 
   const playTone = useCallback(
     (kind: SoundKind = 'complete') => {
       unlockAudio();
       if (!soundEnabledRef.current) return;
-      const ctx = getAudioContext();
-      if (!ctx) return;
+      const chain = getAudioChain();
+      if (!chain) return;
+      const { ctx, output } = chain;
 
       switch (kind) {
         case 'start':
-          scheduleNote(ctx, 587.33, 0, 0.1, 'triangle', 0.35); // D5
-          scheduleNote(ctx, 880, 0.11, 0.14, 'triangle', 0.35); // A5
+          scheduleNote(ctx, output, 587.33, 0, 0.1, 'triangle', 0.55); // D5
+          scheduleNote(ctx, output, 880, 0.11, 0.14, 'triangle', 0.55); // A5
           break;
         case 'pause':
-          scheduleNote(ctx, 659.25, 0, 0.1, 'sine', 0.35); // E5
-          scheduleNote(ctx, 440, 0.11, 0.14, 'sine', 0.35); // A4
+          scheduleNote(ctx, output, 659.25, 0, 0.1, 'sine', 0.55); // E5
+          scheduleNote(ctx, output, 440, 0.11, 0.14, 'sine', 0.55); // A4
           break;
         case 'checkout':
-          scheduleNote(ctx, 523.25, 0, 0.09, 'triangle', 0.35); // C5
-          scheduleNote(ctx, 659.25, 0.1, 0.09, 'triangle', 0.35); // E5
-          scheduleNote(ctx, 783.99, 0.2, 0.16, 'triangle', 0.38); // G5
+          scheduleNote(ctx, output, 523.25, 0, 0.09, 'triangle', 0.55); // C5
+          scheduleNote(ctx, output, 659.25, 0.1, 0.09, 'triangle', 0.55); // E5
+          scheduleNote(ctx, output, 783.99, 0.2, 0.16, 'triangle', 0.6); // G5
           break;
         case 'click':
-          scheduleNote(ctx, 700, 0, 0.05, 'sine', 0.25);
+          scheduleNote(ctx, output, 750, 0, 0.045, 'sine', 0.35);
           break;
         case 'complete':
         default:
@@ -244,7 +319,7 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
           break;
       }
     },
-    [getAudioContext, playAlarmTone, scheduleNote, unlockAudio],
+    [getAudioChain, playAlarmTone, scheduleNote, unlockAudio],
   );
 
   const vibrate = useCallback(
@@ -264,6 +339,10 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
       window.clearInterval(alarmIntervalRef.current);
       alarmIntervalRef.current = null;
     }
+    if (safetyTimeoutRef.current !== null) {
+      window.clearTimeout(safetyTimeoutRef.current);
+      safetyTimeoutRef.current = null;
+    }
     stopActiveOscillators();
     if (isVibrationSupported) {
       try {
@@ -278,10 +357,13 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   const startContinuousAlarm = useCallback(
     (toneOverride?: AlarmTone) => {
       unlockAudio();
-      // Clear any existing interval before starting a fresh loop
       if (alarmIntervalRef.current !== null) {
         window.clearInterval(alarmIntervalRef.current);
         alarmIntervalRef.current = null;
+      }
+      if (safetyTimeoutRef.current !== null) {
+        window.clearTimeout(safetyTimeoutRef.current);
+        safetyTimeoutRef.current = null;
       }
 
       const fireCycle = () => {
@@ -299,9 +381,15 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
 
       setIsAlarmPlaying(true);
       fireCycle();
-      alarmIntervalRef.current = window.setInterval(fireCycle, 1650);
+      alarmIntervalRef.current = window.setInterval(fireCycle, ALARM_LOOP_INTERVAL_MS);
+
+      // Safety auto-stop after 3 minutes so the alarm never gets stuck forever
+      safetyTimeoutRef.current = window.setTimeout(() => {
+        stopContinuousAlarm();
+        onSafetyAutoStopRef.current?.();
+      }, ALARM_SAFETY_AUTO_STOP_MS);
     },
-    [isVibrationSupported, playAlarmTone, unlockAudio],
+    [isVibrationSupported, playAlarmTone, stopContinuousAlarm, unlockAudio],
   );
 
   const testAlarm = useCallback(
@@ -320,11 +408,14 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
     [isVibrationSupported, playAlarmTone, stopActiveOscillators, unlockAudio],
   );
 
-  // Clean up interval on unmount
+  // Clean up interval & safety timeout on unmount
   useEffect(() => {
     return () => {
       if (alarmIntervalRef.current !== null) {
         window.clearInterval(alarmIntervalRef.current);
+      }
+      if (safetyTimeoutRef.current !== null) {
+        window.clearTimeout(safetyTimeoutRef.current);
       }
     };
   }, []);

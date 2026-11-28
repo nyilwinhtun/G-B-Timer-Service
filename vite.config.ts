@@ -8,6 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: 'auto',
       includeAssets: [
         'favicon.svg',
         'apple-touch-icon.png',
@@ -16,6 +17,7 @@ export default defineConfig({
         'maskable-icon-512x512.png',
       ],
       manifest: {
+        id: '/G-B-Timer-Service/',
         name: 'GB Timer — Game & Billiards Timer',
         short_name: 'GB Timer',
         description: 'Game & Billiards Timer & POS Management System',

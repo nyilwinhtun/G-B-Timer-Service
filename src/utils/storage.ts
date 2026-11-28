@@ -228,7 +228,26 @@ export function computeElapsedFromTimestamps(
   lastStartedAt: number | null,
   status: StationStatus,
   now: number = Date.now(),
+  endTime?: number | null,
+  targetDurationSeconds?: number | null,
 ): number {
+  if (
+    status === 'RUNNING' &&
+    typeof endTime === 'number' &&
+    Number.isFinite(endTime) &&
+    endTime > 0 &&
+    typeof targetDurationSeconds === 'number' &&
+    Number.isFinite(targetDurationSeconds) &&
+    targetDurationSeconds > 0
+  ) {
+    const remainingMs = endTime - now;
+    if (remainingMs <= 0) {
+      const overtimeSec = Math.floor(Math.abs(remainingMs) / 1000);
+      return targetDurationSeconds + overtimeSec;
+    }
+    const remainingSec = Math.ceil(remainingMs / 1000);
+    return Math.max(0, targetDurationSeconds - remainingSec);
+  }
   const runningDeltaMs =
     status === 'RUNNING' && lastStartedAt !== null ? Math.max(0, now - lastStartedAt) : 0;
   return Math.floor(Math.max(0, accumulatedMs + runningDeltaMs) / 1000);
@@ -240,28 +259,80 @@ export function validateGameStation(raw: unknown): GameStation | null {
   const name = toNonEmptyString(raw.name, '');
   if (!id || !name) return null;
 
+  const now = Date.now();
   const status: StationStatus = isStationStatus(raw.status) ? raw.status : 'IDLE';
-  const legacyElapsedSec = toFiniteNumber(raw.elapsedSeconds, 0, 0);
-  const accumulatedMs =
-    typeof raw.accumulatedMs === 'number' && Number.isFinite(raw.accumulatedMs)
-      ? Math.max(0, raw.accumulatedMs)
-      : legacyElapsedSec * 1000;
-
-  const rawLastStarted = raw.lastStartedAt ?? raw.lastTick;
-  const lastStartedAt =
-    status === 'RUNNING'
-      ? typeof rawLastStarted === 'number' && Number.isFinite(rawLastStarted)
-        ? rawLastStarted
-        : Date.now()
-      : null;
-
-  const elapsedSeconds = computeElapsedFromTimestamps(accumulatedMs, lastStartedAt, status);
   const targetDurationSeconds =
     typeof raw.targetDurationSeconds === 'number' &&
     Number.isFinite(raw.targetDurationSeconds) &&
     raw.targetDurationSeconds > 0
       ? Math.floor(raw.targetDurationSeconds)
       : null;
+
+  const rawEndTime =
+    typeof raw.endTime === 'number' && Number.isFinite(raw.endTime) && raw.endTime > 0
+      ? raw.endTime
+      : null;
+
+  const rawPausedRemaining =
+    typeof raw.pausedRemainingSeconds === 'number' &&
+    Number.isFinite(raw.pausedRemainingSeconds) &&
+    raw.pausedRemainingSeconds >= 0
+      ? Math.floor(raw.pausedRemainingSeconds)
+      : null;
+
+  const legacyElapsedSec = toFiniteNumber(raw.elapsedSeconds, 0, 0);
+  let accumulatedMs =
+    typeof raw.accumulatedMs === 'number' && Number.isFinite(raw.accumulatedMs)
+      ? Math.max(0, raw.accumulatedMs)
+      : legacyElapsedSec * 1000;
+
+  if (
+    status === 'PAUSED' &&
+    targetDurationSeconds !== null &&
+    rawPausedRemaining !== null &&
+    raw.accumulatedMs === undefined
+  ) {
+    accumulatedMs = Math.max(0, (targetDurationSeconds - rawPausedRemaining) * 1000);
+  }
+
+  const rawLastStarted = raw.lastStartedAt ?? raw.lastTick;
+  const lastStartedAt =
+    status === 'RUNNING'
+      ? typeof rawLastStarted === 'number' && Number.isFinite(rawLastStarted)
+        ? rawLastStarted
+        : now
+      : null;
+
+  const endTime =
+    status === 'RUNNING' && targetDurationSeconds !== null
+      ? rawEndTime ??
+        (lastStartedAt !== null
+          ? lastStartedAt + Math.max(0, targetDurationSeconds * 1000 - accumulatedMs)
+          : null)
+      : null;
+
+  const elapsedSeconds = computeElapsedFromTimestamps(
+    accumulatedMs,
+    lastStartedAt,
+    status,
+    now,
+    endTime,
+    targetDurationSeconds,
+  );
+
+  const pausedRemainingSeconds =
+    status === 'PAUSED' && targetDurationSeconds !== null
+      ? rawPausedRemaining ?? Math.max(0, targetDurationSeconds - elapsedSeconds)
+      : null;
+
+  const reachedWhileAway =
+    status === 'RUNNING' &&
+    targetDurationSeconds !== null &&
+    ((endTime !== null && endTime - now <= 0) || elapsedSeconds >= targetDurationSeconds);
+
+  const prevAlertFired = Boolean(raw.alertFired);
+  const prevAlarmRinging = Boolean(raw.alarmRinging);
+  const shouldRingOnRestore = reachedWhileAway && (!prevAlertFired || prevAlarmRinging);
 
   return {
     id,
@@ -273,13 +344,15 @@ export function validateGameStation(raw: unknown): GameStation | null {
     lastStartedAt,
     elapsedSeconds,
     targetDurationSeconds,
+    endTime,
+    pausedRemainingSeconds,
     startTime: typeof raw.startTime === 'string' ? raw.startTime : null,
     sessionStartedAt:
       typeof raw.sessionStartedAt === 'number' && Number.isFinite(raw.sessionStartedAt)
         ? raw.sessionStartedAt
         : lastStartedAt,
-    alertFired: Boolean(raw.alertFired),
-    alarmRinging: Boolean(raw.alarmRinging),
+    alertFired: prevAlertFired || reachedWhileAway,
+    alarmRinging: prevAlarmRinging || shouldRingOnRestore,
     assignedPlayerId:
       typeof raw.assignedPlayerId === 'string' && raw.assignedPlayerId.trim().length > 0
         ? raw.assignedPlayerId.trim()
@@ -300,22 +373,9 @@ export function validatePoolTable(raw: unknown): PoolTable | null {
   const name = toNonEmptyString(raw.name, '');
   if (!id || !name) return null;
 
+  const now = Date.now();
   const status: StationStatus = isStationStatus(raw.status) ? raw.status : 'IDLE';
-  const legacyElapsedSec = toFiniteNumber(raw.elapsedSeconds, 0, 0);
-  const accumulatedMs =
-    typeof raw.accumulatedMs === 'number' && Number.isFinite(raw.accumulatedMs)
-      ? Math.max(0, raw.accumulatedMs)
-      : legacyElapsedSec * 1000;
-
-  const rawLastStarted = raw.lastStartedAt ?? raw.lastTick;
-  const lastStartedAt =
-    status === 'RUNNING'
-      ? typeof rawLastStarted === 'number' && Number.isFinite(rawLastStarted)
-        ? rawLastStarted
-        : Date.now()
-      : null;
-
-  const elapsedSeconds = computeElapsedFromTimestamps(accumulatedMs, lastStartedAt, status);
+  const mode: PoolMode = isPoolMode(raw.mode) ? raw.mode : 'TIMER';
   const targetDurationSeconds =
     typeof raw.targetDurationSeconds === 'number' &&
     Number.isFinite(raw.targetDurationSeconds) &&
@@ -323,25 +383,94 @@ export function validatePoolTable(raw: unknown): PoolTable | null {
       ? Math.floor(raw.targetDurationSeconds)
       : null;
 
+  const rawEndTime =
+    typeof raw.endTime === 'number' && Number.isFinite(raw.endTime) && raw.endTime > 0
+      ? raw.endTime
+      : null;
+
+  const rawPausedRemaining =
+    typeof raw.pausedRemainingSeconds === 'number' &&
+    Number.isFinite(raw.pausedRemainingSeconds) &&
+    raw.pausedRemainingSeconds >= 0
+      ? Math.floor(raw.pausedRemainingSeconds)
+      : null;
+
+  const legacyElapsedSec = toFiniteNumber(raw.elapsedSeconds, 0, 0);
+  let accumulatedMs =
+    typeof raw.accumulatedMs === 'number' && Number.isFinite(raw.accumulatedMs)
+      ? Math.max(0, raw.accumulatedMs)
+      : legacyElapsedSec * 1000;
+
+  if (
+    status === 'PAUSED' &&
+    targetDurationSeconds !== null &&
+    rawPausedRemaining !== null &&
+    raw.accumulatedMs === undefined
+  ) {
+    accumulatedMs = Math.max(0, (targetDurationSeconds - rawPausedRemaining) * 1000);
+  }
+
+  const rawLastStarted = raw.lastStartedAt ?? raw.lastTick;
+  const lastStartedAt =
+    status === 'RUNNING'
+      ? typeof rawLastStarted === 'number' && Number.isFinite(rawLastStarted)
+        ? rawLastStarted
+        : now
+      : null;
+
+  const endTime =
+    status === 'RUNNING' && mode === 'TIMER' && targetDurationSeconds !== null
+      ? rawEndTime ??
+        (lastStartedAt !== null
+          ? lastStartedAt + Math.max(0, targetDurationSeconds * 1000 - accumulatedMs)
+          : null)
+      : null;
+
+  const elapsedSeconds = computeElapsedFromTimestamps(
+    accumulatedMs,
+    lastStartedAt,
+    status,
+    now,
+    endTime,
+    targetDurationSeconds,
+  );
+
+  const pausedRemainingSeconds =
+    status === 'PAUSED' && targetDurationSeconds !== null
+      ? rawPausedRemaining ?? Math.max(0, targetDurationSeconds - elapsedSeconds)
+      : null;
+
+  const reachedWhileAway =
+    status === 'RUNNING' &&
+    mode === 'TIMER' &&
+    targetDurationSeconds !== null &&
+    ((endTime !== null && endTime - now <= 0) || elapsedSeconds >= targetDurationSeconds);
+
+  const prevAlertFired = Boolean(raw.alertFired);
+  const prevAlarmRinging = Boolean(raw.alarmRinging);
+  const shouldRingOnRestore = reachedWhileAway && (!prevAlertFired || prevAlarmRinging);
+
   return {
     id,
     kind: 'pool',
     name,
     tableSize: inferPoolTableSize(name, raw.tableSize),
     status,
-    mode: isPoolMode(raw.mode) ? raw.mode : 'TIMER',
+    mode,
     accumulatedMs,
     lastStartedAt,
     elapsedSeconds,
     targetDurationSeconds,
+    endTime,
+    pausedRemainingSeconds,
     gamesPlayed: Math.floor(toFiniteNumber(raw.gamesPlayed, 0, 0)),
     startTime: typeof raw.startTime === 'string' ? raw.startTime : null,
     sessionStartedAt:
       typeof raw.sessionStartedAt === 'number' && Number.isFinite(raw.sessionStartedAt)
         ? raw.sessionStartedAt
         : lastStartedAt,
-    alertFired: Boolean(raw.alertFired),
-    alarmRinging: Boolean(raw.alarmRinging),
+    alertFired: prevAlertFired || reachedWhileAway,
+    alarmRinging: prevAlarmRinging || shouldRingOnRestore,
     assignedPlayerId:
       typeof raw.assignedPlayerId === 'string' && raw.assignedPlayerId.trim().length > 0
         ? raw.assignedPlayerId.trim()

@@ -230,6 +230,10 @@ export interface BaseStationTimer {
   elapsedSeconds: number;
   /** Optional target countdown preset in seconds (null or 0 for open-ended count-up) */
   targetDurationSeconds: number | null;
+  /** Epoch timestamp (Date.now()) when the countdown target will reach 00:00 while RUNNING, or null */
+  endTime?: number | null;
+  /** Paused remaining seconds when a countdown timer is paused, or null */
+  pausedRemainingSeconds?: number | null;
   /** Formatted local start time string (e.g. "02:30 PM") */
   startTime: string | null;
   /** Epoch timestamp when session first started */
@@ -343,7 +347,7 @@ export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
   soundEnabled: true,
   vibrationEnabled: true,
   alarmTone: 'classic',
-  soundVolume: 0.7,
+  soundVolume: 1.0,
   wakeLockEnabled: true,
 };
 

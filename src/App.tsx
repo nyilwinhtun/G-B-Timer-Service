@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Coffee,
   Disc,
+  Download,
   Gamepad2,
   Globe,
   Layers,
@@ -40,7 +41,7 @@ import {
   StationPlayerStartModal,
 } from './components/PlayersTimeBankView';
 import { formatHumanDuration, StationCard } from './components/StationCard';
-import { usePlayers, useSound, useTimer, useWakeLock } from './hooks';
+import { usePlayers, usePWAInstall, useSound, useTimer, useWakeLock } from './hooks';
 import { AnyStation, PosCategory, StationCategory, THEME_PALETTES, ThemeMode } from './types/timer';
 import { exportBackupData, formatDurationHMS, importBackupData } from './utils/storage';
 
@@ -141,6 +142,10 @@ export function App() {
     onToggleSound: (enabled) => updateSettings({ soundEnabled: enabled }),
     onToggleVibration: (enabled) => updateSettings({ vibrationEnabled: enabled }),
     onChangeAlarmTone: (tone) => updateSettings({ alarmTone: tone }),
+    onSafetyAutoStop: () => {
+      stopAllAlarms();
+      setAlertBannerStation(null);
+    },
   });
 
   // Drive continuous Web Audio API alarm loop + mobile vibration whenever any station is ringing
@@ -161,6 +166,8 @@ export function App() {
     enabled: settings.wakeLockEnabled,
     active: hasRunningTimers,
   });
+
+  const pwaInstall = usePWAInstall();
 
   const isLight = settings.theme === 'light';
   const lang = settings.lang;
@@ -546,6 +553,25 @@ export function App() {
                   )}
                 </AnimatePresence>
               </motion.button>
+
+              {/* Subtle Install App Header Pill when installable */}
+              {pwaInstall.isInstallable && (
+                <motion.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => {
+                    void pwaInstall.promptInstall();
+                    sound.triggerAlert('click');
+                  }}
+                  title="Install App"
+                  className={`h-10 px-3 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 transition-all shadow-sm ${themePalette.accentSoftBtn}`}
+                >
+                  <Download className="w-4 h-4 shrink-0" />
+                  <span className="hidden sm:inline">
+                    {lang === 'my' ? 'Install App' : 'Install App'}
+                  </span>
+                </motion.button>
+              )}
 
               {/* Settings Button */}
               <motion.button
@@ -1186,6 +1212,8 @@ export function App() {
         onTestAlarm={(tone) => sound.testAlarm(tone)}
         onExportBackup={handleExportBackup}
         onImportBackup={handleImportBackup}
+        isInstallable={pwaInstall.isInstallable}
+        onInstallApp={pwaInstall.promptInstall}
       />
     </div>
   );
