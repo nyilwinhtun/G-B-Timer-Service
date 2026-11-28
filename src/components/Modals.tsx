@@ -783,7 +783,6 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [presetMinutes, setPresetMinutes] = useState('');
   const [presetLabel, setPresetLabel] = useState('');
-  const [importMode, setImportMode] = useState<'replace' | 'merge'>('replace');
   const [backupStatus, setBackupStatus] = useState<{
     type: 'success' | 'error';
     message: string;
@@ -791,6 +790,8 @@ export function SettingsModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const lang = settings.lang;
   const themePalette = THEME_PALETTES[settings.theme] ?? THEME_PALETTES.dark;
+  const buttonSoundOn = settings.buttonSoundEnabled ?? true;
+  const buttonVibrationOn = settings.buttonVibrationEnabled ?? true;
 
   const handleAddPreset = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1023,6 +1024,70 @@ export function SettingsModal({
                   })}
                 </div>
               </div>
+
+              {/* Separate UI Touch Sound & Vibration Toggles */}
+              <div className="pt-2.5 border-t border-white/10 space-y-2">
+                <label className="text-[11px] font-semibold text-slate-400 block">
+                  {lang === 'my'
+                    ? 'ခလုတ်နှိပ် အသံနှင့် တုန်ခါမှု (Button Feedback)'
+                    : 'UI Touch Sound & Vibration'}
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={buttonSoundOn}
+                    onClick={() =>
+                      onUpdateSettings({ buttonSoundEnabled: !buttonSoundOn })
+                    }
+                    className={`min-h-[46px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
+                      buttonSoundOn
+                        ? themePalette.accentSoftActive
+                        : isLight
+                          ? 'bg-slate-100 border-slate-200 text-slate-500'
+                          : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-left">
+                      {buttonSoundOn ? (
+                        <Volume2 className="w-4 h-4 shrink-0" />
+                      ) : (
+                        <VolumeX className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>Button Sound (ခလုတ်နှိပ်သံ)</span>
+                    </span>
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20 shrink-0">
+                      {buttonSoundOn ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={buttonVibrationOn}
+                    onClick={() =>
+                      onUpdateSettings({
+                        buttonVibrationEnabled: !buttonVibrationOn,
+                      })
+                    }
+                    className={`min-h-[46px] px-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
+                      buttonVibrationOn
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.25)]'
+                        : isLight
+                          ? 'bg-slate-100 border-slate-200 text-slate-500'
+                          : 'bg-white/5 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 text-left">
+                      <Smartphone className="w-4 h-4 shrink-0" />
+                      <span>Button Vibration (ခလုတ်နှိပ်တုန်ခါမှု)</span>
+                    </span>
+                    <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-black/20 shrink-0">
+                      {buttonVibrationOn ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Hourly Rates Grid */}
@@ -1155,7 +1220,7 @@ export function SettingsModal({
               </form>
             </div>
 
-            {/* Data Backup & Restore (M6) */}
+            {/* Data Backup & Restore */}
             {(onExportBackup || onImportBackup) && (
               <div className={`rounded-2xl p-4 border space-y-3 ${themePalette.surfaceSubtle}`}>
                 <div className="flex items-center justify-between">
@@ -1163,16 +1228,9 @@ export function SettingsModal({
                     className={`text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${themePalette.accentText}`}
                   >
                     <Database className="w-3.5 h-3.5" />
-                    {lang === 'my'
-                      ? 'Data Backup & Restore (ဒေတာ သိမ်းဆည်းခြင်းနှင့် ပြန်တင်ခြင်း)'
-                      : 'Data Backup & Restore'}
+                    {lang === 'my' ? 'Backup & Restore' : 'Backup & Restore'}
                   </h4>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  {lang === 'my'
-                    ? 'သတိပေးချက် (Reminder): Browser cache မရှင်းမီ သို့မဟုတ် စက်မပြောင်းမီ ပုံမှန်ကစားသမားများ (Players)၊ လက်ကျန်အချိန်များနှင့် မှတ်တမ်းများ မပျောက်ဆုံးစေရန် Backup JSON ဖိုင်ကို ပုံမှန် Export ထုတ်၍ သိမ်းဆည်းထားပါ။'
-                    : 'Reminder: All player time balances, history logs, and settings are stored locally in your browser. Please export a JSON backup regularly before clearing browser data or switching devices.'}
-                </p>
 
                 {backupStatus && (
                   <div
@@ -1186,34 +1244,6 @@ export function SettingsModal({
                   </div>
                 )}
 
-                <div className="flex items-center gap-2 text-xs">
-                  <span className="text-slate-400 text-[11px]">
-                    {lang === 'my' ? 'ပြန်တင်မည့်ပုံစံ -' : 'Restore Mode:'}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setImportMode('replace')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                      importMode === 'replace'
-                        ? themePalette.accentSolidBtn
-                        : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    {lang === 'my' ? 'အစားထိုးမည် (Replace)' : 'Replace All'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setImportMode('merge')}
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                      importMode === 'merge'
-                        ? themePalette.accentSolidBtn
-                        : 'bg-white/5 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    {lang === 'my' ? 'ပေါင်းစပ်မည် (Merge)' : 'Merge Data'}
-                  </button>
-                </div>
-
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {onExportBackup && (
                     <motion.button
@@ -1225,18 +1255,14 @@ export function SettingsModal({
                           type: 'success',
                           message:
                             lang === 'my'
-                              ? 'Backup JSON ဖိုင် ဒေါင်းလုဒ်ဆွဲပြီးပါပြီ။'
-                              : 'Backup JSON file downloaded successfully.',
+                              ? 'Backup သိမ်းဆည်းပြီးပါပြီ!'
+                              : 'Backup saved successfully!',
                         });
                       }}
                       className={`min-h-[44px] px-3 rounded-xl font-bold text-xs border flex items-center justify-center gap-1.5 ${themePalette.accentSoftBtn}`}
                     >
                       <Download className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {lang === 'my'
-                          ? 'Export Backup (JSON)'
-                          : 'Export Backup (JSON)'}
-                      </span>
+                      <span>Backup သိမ်းမည် (Save Backup)</span>
                     </motion.button>
                   )}
 
@@ -1252,20 +1278,24 @@ export function SettingsModal({
                           e.target.value = '';
                           if (!file) return;
                           setBackupStatus(null);
-                          const res = await onImportBackup(file, importMode);
+                          const res = await onImportBackup(file, 'replace');
                           if (res.cancelled) return;
                           if (!res.ok) {
                             setBackupStatus({
                               type: 'error',
-                              message: res.error ?? 'Invalid backup JSON file.',
+                              message:
+                                res.error ??
+                                (lang === 'my'
+                                  ? 'Backup ဖိုင် မှားယွင်းနေပါသည်။'
+                                  : 'Could not restore backup file.'),
                             });
                           } else {
                             setBackupStatus({
                               type: 'success',
                               message:
                                 lang === 'my'
-                                  ? 'ဒေတာများ အောင်မြင်စွာ ပြန်တင်ပြီးပါပြီ!'
-                                  : 'Backup data restored successfully!',
+                                  ? 'Backup အောင်မြင်စွာ ပြန်ထည့်ပြီးပါပြီ!'
+                                  : 'Backup restored successfully!',
                             });
                           }
                         }}
@@ -1281,11 +1311,7 @@ export function SettingsModal({
                         }`}
                       >
                         <Upload className="w-3.5 h-3.5 shrink-0" />
-                        <span>
-                          {lang === 'my'
-                            ? 'Import Backup (JSON)'
-                            : 'Import Backup (JSON)'}
-                        </span>
+                        <span>Backup ပြန်ထည့်မည် (Restore Backup)</span>
                       </motion.button>
                     </>
                   )}

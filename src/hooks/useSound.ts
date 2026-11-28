@@ -7,13 +7,41 @@ export const ALARM_VIBRATION_PATTERN: number[] = [350, 150, 350, 150, 350];
 const ALARM_LOOP_INTERVAL_MS = 1200;
 const ALARM_SAFETY_AUTO_STOP_MS = 3 * 60 * 1000; // 3 minutes safety auto-stop
 
+export const BUTTON_SOUND_STORAGE_KEY = 'gbt_button_sound_v1';
+export const BUTTON_VIBRATION_STORAGE_KEY = 'gbt_button_vibration_v1';
+
+function readStoredBoolean(key: string, fallback: boolean): boolean {
+  if (typeof window === 'undefined' || !window.localStorage) return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === 'true') return true;
+    if (raw === 'false') return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStoredBoolean(key: string, value: boolean): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    window.localStorage.setItem(key, String(value));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface UseSoundOptions {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
+  buttonSoundEnabled?: boolean;
+  buttonVibrationEnabled?: boolean;
   volume?: number;
   alarmTone?: AlarmTone;
   onToggleSound?: (enabled: boolean) => void;
   onToggleVibration?: (enabled: boolean) => void;
+  onToggleButtonSound?: (enabled: boolean) => void;
+  onToggleButtonVibration?: (enabled: boolean) => void;
   onChangeAlarmTone?: (tone: AlarmTone) => void;
   onSafetyAutoStop?: () => void;
 }
@@ -21,14 +49,20 @@ export interface UseSoundOptions {
 export interface UseSoundReturn {
   soundEnabled: boolean;
   vibrationEnabled: boolean;
+  buttonSoundEnabled: boolean;
+  buttonVibrationEnabled: boolean;
   alarmTone: AlarmTone;
   isVibrationSupported: boolean;
   isAlarmPlaying: boolean;
   unlockAudio: () => void;
   toggleSound: () => void;
   toggleVibration: () => void;
+  toggleButtonSound: () => void;
+  toggleButtonVibration: () => void;
   setSoundEnabled: (enabled: boolean) => void;
   setVibrationEnabled: (enabled: boolean) => void;
+  setButtonSoundEnabled: (enabled: boolean) => void;
+  setButtonVibrationEnabled: (enabled: boolean) => void;
   setAlarmTone: (tone: AlarmTone) => void;
   playTone: (kind?: SoundKind) => void;
   playAlarmTone: (toneOverride?: AlarmTone, forcePlay?: boolean) => void;
@@ -43,13 +77,35 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   const {
     soundEnabled,
     vibrationEnabled,
+    buttonSoundEnabled: buttonSoundProp,
+    buttonVibrationEnabled: buttonVibrationProp,
     volume = 1.0,
     alarmTone = 'classic',
     onToggleSound,
     onToggleVibration,
+    onToggleButtonSound,
+    onToggleButtonVibration,
     onChangeAlarmTone,
     onSafetyAutoStop,
   } = options;
+
+  const [storedButtonSound, setStoredButtonSound] = useState<boolean>(() =>
+    readStoredBoolean(BUTTON_SOUND_STORAGE_KEY, true),
+  );
+  const [storedButtonVibration, setStoredButtonVibration] = useState<boolean>(() =>
+    readStoredBoolean(BUTTON_VIBRATION_STORAGE_KEY, true),
+  );
+
+  const buttonSoundEnabled = buttonSoundProp ?? storedButtonSound;
+  const buttonVibrationEnabled = buttonVibrationProp ?? storedButtonVibration;
+
+  useEffect(() => {
+    writeStoredBoolean(BUTTON_SOUND_STORAGE_KEY, buttonSoundEnabled);
+  }, [buttonSoundEnabled]);
+
+  useEffect(() => {
+    writeStoredBoolean(BUTTON_VIBRATION_STORAGE_KEY, buttonVibrationEnabled);
+  }, [buttonVibrationEnabled]);
 
   const audioCtxRef = useRef<AudioContext | null>(null);
   const compressorRef = useRef<DynamicsCompressorNode | null>(null);
@@ -65,6 +121,10 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   soundEnabledRef.current = soundEnabled;
   const vibrationEnabledRef = useRef(vibrationEnabled);
   vibrationEnabledRef.current = vibrationEnabled;
+  const buttonSoundEnabledRef = useRef(buttonSoundEnabled);
+  buttonSoundEnabledRef.current = buttonSoundEnabled;
+  const buttonVibrationEnabledRef = useRef(buttonVibrationEnabled);
+  buttonVibrationEnabledRef.current = buttonVibrationEnabled;
   const alarmToneRef = useRef<AlarmTone>(alarmTone);
   alarmToneRef.current = alarmTone;
   const volumeRef = useRef(volume);
@@ -291,7 +351,11 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   const playTone = useCallback(
     (kind: SoundKind = 'complete') => {
       unlockAudio();
-      if (!soundEnabledRef.current) return;
+      if (kind === 'complete') {
+        if (!soundEnabledRef.current) return;
+      } else {
+        if (!buttonSoundEnabledRef.current) return;
+      }
       const chain = getAudioChain();
       if (!chain) return;
       const { ctx, output } = chain;
@@ -325,6 +389,18 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
   const vibrate = useCallback(
     (pattern: number | number[] = ALARM_VIBRATION_PATTERN): boolean => {
       if (!vibrationEnabledRef.current || !isVibrationSupported) return false;
+      try {
+        return navigator.vibrate(pattern);
+      } catch {
+        return false;
+      }
+    },
+    [isVibrationSupported],
+  );
+
+  const vibrateButton = useCallback(
+    (pattern: number | number[] = 40): boolean => {
+      if (!buttonVibrationEnabledRef.current || !isVibrationSupported) return false;
       try {
         return navigator.vibrate(pattern);
       } catch {
@@ -427,14 +503,14 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
       if (kind === 'complete') {
         vibrate(ALARM_VIBRATION_PATTERN);
       } else if (kind === 'checkout') {
-        vibrate([120, 60, 160]);
+        vibrateButton([120, 60, 160]);
       } else if (kind === 'start' || kind === 'pause') {
-        vibrate(70);
+        vibrateButton(70);
       } else {
-        vibrate(40);
+        vibrateButton(40);
       }
     },
-    [playTone, unlockAudio, vibrate],
+    [playTone, unlockAudio, vibrate, vibrateButton],
   );
 
   const setSoundEnabled = useCallback(
@@ -459,6 +535,24 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
       }
     },
     [isVibrationSupported, onToggleVibration],
+  );
+
+  const setButtonSoundEnabled = useCallback(
+    (enabled: boolean) => {
+      setStoredButtonSound(enabled);
+      writeStoredBoolean(BUTTON_SOUND_STORAGE_KEY, enabled);
+      onToggleButtonSound?.(enabled);
+    },
+    [onToggleButtonSound],
+  );
+
+  const setButtonVibrationEnabled = useCallback(
+    (enabled: boolean) => {
+      setStoredButtonVibration(enabled);
+      writeStoredBoolean(BUTTON_VIBRATION_STORAGE_KEY, enabled);
+      onToggleButtonVibration?.(enabled);
+    },
+    [onToggleButtonVibration],
   );
 
   const setAlarmTone = useCallback(
@@ -488,17 +582,33 @@ export function useSound(options: UseSoundOptions): UseSoundReturn {
     }
   }, [isVibrationSupported, onToggleVibration, vibrationEnabled]);
 
+  const toggleButtonSound = useCallback(() => {
+    const next = !buttonSoundEnabled;
+    setButtonSoundEnabled(next);
+  }, [buttonSoundEnabled, setButtonSoundEnabled]);
+
+  const toggleButtonVibration = useCallback(() => {
+    const next = !buttonVibrationEnabled;
+    setButtonVibrationEnabled(next);
+  }, [buttonVibrationEnabled, setButtonVibrationEnabled]);
+
   return {
     soundEnabled,
     vibrationEnabled,
+    buttonSoundEnabled,
+    buttonVibrationEnabled,
     alarmTone,
     isVibrationSupported,
     isAlarmPlaying,
     unlockAudio,
     toggleSound,
     toggleVibration,
+    toggleButtonSound,
+    toggleButtonVibration,
     setSoundEnabled,
     setVibrationEnabled,
+    setButtonSoundEnabled,
+    setButtonVibrationEnabled,
     setAlarmTone,
     playTone,
     playAlarmTone,

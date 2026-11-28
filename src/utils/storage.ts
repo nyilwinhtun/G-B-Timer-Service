@@ -142,6 +142,14 @@ export function validateTimerSettings(raw: unknown): TimerSettings {
       typeof raw.vibrationEnabled === 'boolean'
         ? raw.vibrationEnabled
         : DEFAULT_TIMER_SETTINGS.vibrationEnabled,
+    buttonSoundEnabled:
+      typeof raw.buttonSoundEnabled === 'boolean'
+        ? raw.buttonSoundEnabled
+        : DEFAULT_TIMER_SETTINGS.buttonSoundEnabled,
+    buttonVibrationEnabled:
+      typeof raw.buttonVibrationEnabled === 'boolean'
+        ? raw.buttonVibrationEnabled
+        : DEFAULT_TIMER_SETTINGS.buttonVibrationEnabled,
     alarmTone: isAlarmTone(raw.alarmTone)
       ? raw.alarmTone
       : DEFAULT_TIMER_SETTINGS.alarmTone,
@@ -785,11 +793,11 @@ export async function importBackupData(
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, error: 'Invalid JSON file format.' };
+    return { ok: false, error: 'Invalid backup file format.' };
   }
 
   if (!isRecord(parsed)) {
-    return { ok: false, error: 'Invalid backup structure: root must be a JSON object.' };
+    return { ok: false, error: 'Invalid backup file structure.' };
   }
 
   const hasValidSection =

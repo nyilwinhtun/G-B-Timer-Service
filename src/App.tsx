@@ -137,10 +137,14 @@ export function App() {
   const sound = useSound({
     soundEnabled: settings.soundEnabled,
     vibrationEnabled: settings.vibrationEnabled,
+    buttonSoundEnabled: settings.buttonSoundEnabled,
+    buttonVibrationEnabled: settings.buttonVibrationEnabled,
     volume: settings.soundVolume,
     alarmTone: settings.alarmTone,
     onToggleSound: (enabled) => updateSettings({ soundEnabled: enabled }),
     onToggleVibration: (enabled) => updateSettings({ vibrationEnabled: enabled }),
+    onToggleButtonSound: (enabled) => updateSettings({ buttonSoundEnabled: enabled }),
+    onToggleButtonVibration: (enabled) => updateSettings({ buttonVibrationEnabled: enabled }),
     onChangeAlarmTone: (tone) => updateSettings({ alarmTone: tone }),
     onSafetyAutoStop: () => {
       stopAllAlarms();
